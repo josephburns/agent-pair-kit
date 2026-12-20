@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "deny": [
+      "command(git push --force)",
+      "command(git push -f)",
+      "command(git push --force-with-lease)",
+      "command(git reset --hard)",
+      "command(rm -rf)"
+    ],
+    "ask": [
+      "command(psql)",
+      "command(ssh)",
+      "command(aws)",
+      "command(tofu)",
+      "command(terraform)"
+    ],
+    "allow": [
+      "command(git)",
+      "command(gh)",
+      "command(.venv/bin/pytest)",
+      "command(.venv/bin/ruff)",
+      "command(.venv/bin/python)",
+      "command(regex:^([A-Z_]+=[A-Za-z0-9_./:-]+ )+\\.venv/bin/(pytest|python|ruff)\\b)",
+      "command(npm test)",
+      "command(npm run test)",
+      "command(npm run build)",
+      "command(npx tsc)",
+      "command(npx vitest)",
+      "command(notify-send)",
+      "command(agy usage)",
+      "command(scripts/agent-merge.sh)",
+      "command(bash scripts/agent-merge.sh)",
+      "command(scripts/gh-watch.sh)",
+      "command(bash scripts/gh-watch.sh)",
+      "command(scripts/agent-bus.py)",
+      "command(python3 scripts/agent-bus.py)",
+      "command(python3 -I scripts/agent-bus.py)",
+      "command(.venv/bin/python scripts/agent-bus.py)"
+    ]
+  }
+}

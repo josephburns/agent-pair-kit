@@ -1,0 +1,24 @@
+# Copies agent-bus events for one project into the owner's Discord channel (agent-pair-kit,
+# docs/owner-guide.md). install.sh fills {{PROJECT}} and {{REPO_DIR}} and installs it as
+# ~/.config/systemd/user/agent-bus-relay-{{PROJECT}}.service. By hand:
+#   sed -e 's|{{PROJECT}}|myproject|g' -e 's|{{REPO_DIR}}|/path/to/main/checkout|g' \
+#     agent-bus-relay.service > ~/.config/systemd/user/agent-bus-relay-myproject.service
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now agent-bus-relay-myproject
+#   loginctl enable-linger "$USER"   # keep it running while logged out
+# Logs: journalctl --user -u agent-bus-relay-{{PROJECT}} -f
+#
+# The script reads AGENT_BUS_* settings from {{REPO_DIR}}/.agent-kit.env, so {{REPO_DIR}} should
+# be a checkout that stays on the base branch (the owner's main checkout, not an agent worktree).
+[Unit]
+Description=Agent bus to Discord relay ({{PROJECT}})
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I {{REPO_DIR}}/scripts/agent-bus.py relay
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
