@@ -184,3 +184,7 @@ choices, as an example of filling the template:
 10. **The heartbeat fix** (watchers never wake for a heartbeat) from the original's latest change
     is included; the agents should post heartbeats `--to all` as before.
 11. **No CI for the kit itself.** There is no remote yet; tests run locally.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
