@@ -12,6 +12,9 @@ is in.
 
 ## Small jobs
 
-One PR each, no plan needed. Taken between plan steps. Removed by the PR that does them.
+One PR each, no plan needed. Taken between plan steps. The PR that does a job removes its row. Branch:
+`job/<ID>`.
 
-- *`job.short-name`: what to do, and how to tell it worked*
+| Added | ID | Job |
+|---|---|---|
+| *2026-01-31* | *`job.short-name`* | *what to do, and how to tell it worked* |
