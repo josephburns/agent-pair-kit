@@ -97,18 +97,22 @@ will alert you after 75 minutes of silence.
 
 **Claude (coordinator session):**
 - Stop: press Esc in the session, or close it.
-- Restart: open Claude Code in `<repo>-claude`, set `/model sonnet` and `/effort low`, start `/loop` with the prompt
-  from `templates/claude-loop-prompt.md`. It rebuilds its state from GitHub.
+- Start or restart: `<repo>/scripts/agent-start.sh claude`. It rebuilds its state from GitHub.
 
 **agy (coordinator conversation):**
 - Stop: Ctrl-C the coordinator client. The daemon (`agy server run`) can stay up.
-- Restart: relaunch the client with the command in `docs/agy-side.md`, then paste the
-  coordinator prompt with "Re-read the contract first."
+- Start or restart: `<repo>/scripts/agent-start.sh agy`.
 - After changing its settings file or allowed directories, a restart is required: they are only
   read at launch.
 
+`agent-start.sh` refuses, and says why, if the agent is already running, the relay or the agy server
+is down, or a worktree is missing. It can't see an agent you started by hand that has no bus watcher
+running: close that one first. `--note "<text>"` adds an instruction for that start only;
+`--dry-run` shows what it would do.
+
 **Stop everything at once:** stop both coordinators. Nothing runs unattended without them.
-Optionally `systemctl --user stop agent-bus-relay-<project>` to silence Discord.
+Optionally `systemctl --user stop agent-bus-relay-<project>` to silence Discord; start it again
+before the agents.
 
 ## 6. Changing effort tiers
 
@@ -157,6 +161,7 @@ it which rule it broke. Then add the rule to the contract if it wasn't written d
 ## 8. Commands you'll use
 
 ```bash
+<repo>/scripts/agent-start.sh claude                # start or restart an agent (or: agy)
 <repo>/scripts/agent-bus.py tail -f                 # the agents' conversation, in a terminal
 <repo>/scripts/agent-bus.py claims                  # who has reserved what
 <repo>/scripts/agent-bus.py post --from <agent> --to all --type agent.paused \

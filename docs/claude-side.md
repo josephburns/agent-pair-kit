@@ -39,15 +39,24 @@ Never `pip install` into a shared virtualenv while the other agent may be testin
 
 ## 3. Starting the coordinator
 
-1. `cd <repo>-claude && claude`
-2. `/model sonnet` and `/effort low` (the coordinator mostly reads labels and starts subagents).
-3. `/loop` with no interval (dynamic mode), and the prompt from
-   `templates/claude-loop-prompt.md` with placeholders filled.
-4. Check the first tick: it should list PRs, post a heartbeat, and start both background
-   watchers.
+```bash
+<repo>/scripts/agent-start.sh claude     # --note "start with B.3" adds a one-off instruction
+```
 
-**Restart** (crash, compaction gone wrong, contract change): close the session and start again
-from step 1. Timers and watchers are lost; state is not. The new session reads open PRs, labels
+It checks that no other coordinator is running and that the relay is up, moves the worktrees to the
+base branch (never touching unfinished work), and starts Claude Code in `<repo>-claude` on Sonnet at
+low effort, with `/loop` and the filled-in prompt. Models, effort and paths are in `.agent-kit.env`;
+`--dry-run` shows what it would do.
+
+Check the first tick: it should list PRs, post a heartbeat, and start both background watchers.
+
+**By hand:** `cd <repo>-claude && claude`; `/model sonnet` and `/effort low` (the coordinator mostly
+reads labels and starts subagents); then `/loop` with no interval (dynamic mode) and the prompt.
+If `/loop` doesn't start from the command line, `agent-start.sh claude --paste` puts the prompt on
+the clipboard instead.
+
+**Restart** (crash, compaction gone wrong, contract change): close the session and run
+`agent-start.sh` again. Timers and watchers are lost; state is not. The new session reads open PRs, labels
 and `agent-bus.py claims`, releases any claim of its own with no open PR, and carries on. If a
 stale watcher from the old session still holds the bus cursor, the new `watch` exits 3; wait for
 the old one's timeout, or find and stop it (`pgrep -af "agent-bus.py watch --me claude"`).

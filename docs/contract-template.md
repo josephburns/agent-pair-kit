@@ -104,7 +104,7 @@ not barriers.*
 |---|---|---|
 | W0.1 | A worktree per role: `{{REPO_DIR}}-{{AGENT_A}}`, `{{REPO_DIR}}-{{AGENT_A}}-review`, `{{REPO_DIR}}-{{AGENT_A}}-merge`, `{{REPO_DIR}}-{{AGENT_B}}`, `{{REPO_DIR}}-{{AGENT_B}}-review`, `{{REPO_DIR}}-{{AGENT_B}}-merge` (link gitignored env files and virtualenvs if the project needs them) | each agent |
 | W0.2 | Per-agent test database / ports / caches so parallel test runs don't collide | {{AGENT_A}} |
-| W0.3 | Kit installed: `scripts/agent-merge.sh`, `scripts/agent-bus.py`, `scripts/gh-watch.sh`, `.agent-kit.env`, the labels | {{AGENT_A}} |
+| W0.3 | Kit installed: `scripts/agent-merge.sh`, `scripts/agent-bus.py`, `scripts/agent-start.sh`, `scripts/gh-watch.sh`, `.agent-kit.env`, the labels | {{AGENT_A}} |
 | W0.4 | 🔑 Discord webhook and relay (`owner-guide.md`) | owner |
 | W0.5 | Decision sitting 1 | 🔑 owner |
 
