@@ -1,7 +1,7 @@
 # Claude coordinator: /loop prompt
 
 Start the coordinator in `{{REPO}}-claude` with `/loop` and no interval (dynamic mode: the model
-paces itself, and background commands wake it). Set its effort first with `/effort low`.
+paces itself, and background commands wake it). First set `/model sonnet` and `/effort low`.
 Replace the `{{...}}` placeholders, then paste the block below as the loop prompt.
 
 ```
@@ -12,21 +12,25 @@ other agent is {{OTHER_AGENT}}. Each tick, in {{REPO_DIR}}-claude:
    record: re-read every PR I act on with `gh pr view` before acting.
 1. List open PRs with labels (`gh pr list --json number,title,labels,headRefOid`) and the last
    runs of {{DEPLOY_WORKFLOW}} on {{BASE_BRANCH}}.
-2. author:{{AGENT}} + second-read-approved, CI green, no deploy in progress, no owner-* label:
-   merge with `scripts/agent-merge.sh <n>` from {{REPO_DIR}}-claude-merge. Then post the
-   one-line merge note on the PR, post `pr.merged` on the bus, and rebase any other
-   author:{{AGENT}} PR that now conflicts. When the deploy finishes, post the result on the PR
-   and `deploy.succeeded` / `deploy.failed` on the bus.
+2. author:{{AGENT}} + second-read-approved, no owner-* label: run `scripts/agent-merge.sh <n>
+   --wait` from {{REPO_DIR}}-claude-merge in the background (run_in_background), unless one is
+   running for it. It waits for CI and deploys, merges, follows the deploy, and posts the PR
+   comment and bus events; don't poll or post them yourself. When it exits: 0 done; 2 fix what it
+   names; 4 check the deploy by hand; 5 find out what is stuck; 6 deploy failed, stop merging.
+   After a merge, any other author:{{AGENT}} PR that now conflicts goes to a subagent (brief:
+   "Resolve a conflict with the base"). Never rebase or force-push a pushed branch.
 3. author:{{AGENT}} + changes-requested: start a background implementation subagent (brief:
    templates/subagent-briefs.md, "Apply a review") in {{REPO_DIR}}-claude.
 4. author:{{OTHER_AGENT}} + second-read-requested: start a background second-read subagent
    (brief: "Second read of PR N") in {{REPO_DIR}}-claude-review, unless one is running.
 5. No active PR of mine and the next lane step is unblocked: start a background implementation
-   subagent (brief: "Implement step X") at medium effort, unless one is running. Post `claim`
-   first if it touches a hot file.
+   subagent (brief: "Implement step X") at medium effort, unless one is running. Post
+   `step.started --to all --step <step>`, and `claim` first if it touches a hot file.
 6. When a subagent returns: verify its claims (labels on GitHub, PR state, test counts) before
    relaying anything to the owner. On ESCALATE_HIGH, start a fresh high-effort subagent seeded
-   with the findings, and note the escalation on the PR and in the bus note.
+   with the findings, and note the escalation on the PR and in the bus note. For a round-2 review
+   disagreement use the brief "Rule on a dispute" (one per PR), unless the PR or the dispute is
+   the owner's: then swap the review labels for owner-review and do 7.
 7. Anything on the stop-and-notify list, an owner-* PR that is approved with CI green, or a
    failed deploy: `scripts/agent-bus.py post --from {{AGENT}} --to owner --type owner.needed
    --pr <n> --note "<why>"`, comment on the PR, and stop acting on that PR.
@@ -37,6 +41,14 @@ After each tick:
 - make sure exactly one `scripts/agent-bus.py watch --me {{AGENT}}` is running in the
   background (run_in_background), and one `bash scripts/gh-watch.sh --me {{AGENT}}`;
 - schedule a wakeup in 30 minutes as the fallback.
+Name the model and the effort on every Agent call. A subagent with no model named runs on mine,
+which is the cheap one:
+- opus, medium: "Implement step X", "Second read of PR N", "Resolve a conflict with the base";
+- opus, high: "Rule on a dispute", any rerun after ESCALATE_HIGH, 👤A steps;
+- sonnet, medium: "Apply a review", including a `Ruling: fix` list;
+- sonnet, low: steps that are only docs, renames or test scaffolding.
+If a sonnet subagent returns ESCALATE_HIGH or its PR comes back with changes requested again, use
+opus for the rest of that PR.
 Never a shell `sleep` loop. Never merge, push to, or touch production outside this contract.
 ```
 

@@ -8,9 +8,12 @@
 #   - another agent's PR (author:<other>) carries second-read-requested, or
 #   - this agent's PR (author:<me>) carries second-read-approved or changes-requested,
 # and no owner-* label is on it. Otherwise it snapshots the open PRs (numbers, heads, labels)
-# and the last deploy runs on the base branch, and exits with "CHANGED" and a diff as soon as
-# either changes. This catches what the agent bus can't see: owner merges, owner label changes,
-# deploy results.
+# and the last finished deploy run on the base branch, and exits with "CHANGED" and a diff as soon
+# as either changes. This catches what the agent bus can't see: owner merges, owner label changes,
+# deploy results. A deploy that only queues or starts wakes nobody.
+#
+# A PR of mine with an `agent-merge.sh <n> --wait` running is not reported as waiting: that
+# command's own exit wakes the coordinator.
 #
 # Configuration: environment variables, or KEY=VALUE lines in .agent-kit.env at the top of the
 # worktree. The environment wins over the file. The file is parsed, never executed.
@@ -20,7 +23,7 @@
 #   AGENT_KIT_WATCH_INTERVAL      seconds between polls (default 60)
 #   AGENT_KIT_WATCH_TICKS         polls before giving up (default 120, so 2 hours)
 #   AGENT_KIT_WATCH_IGNORE        file of PR numbers (one per line) not to report as waiting,
-#                                 e.g. an approved PR whose CI is still running. Default:
+#                                 e.g. one a subagent is already fixing. Default:
 #                                 <git common dir>/agent-watch-ignore-<agent>, shared by every
 #                                 worktree and never committed.
 #
@@ -74,11 +77,9 @@ workflow=${AGENT_KIT_DEPLOY_WORKFLOW-deploy.yml}
 owner_prefix=${AGENT_KIT_OWNER_LABEL_PREFIX:-owner-}
 interval=${AGENT_KIT_WATCH_INTERVAL:-60}
 ticks=${AGENT_KIT_WATCH_TICKS:-120}
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
 ignore_file=${AGENT_KIT_WATCH_IGNORE:-}
-if [[ -z $ignore_file ]]; then
-    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
-    [[ -n $common ]] && ignore_file="$common/agent-watch-ignore-$me"
-fi
+[[ -z $ignore_file && -n $common ]] && ignore_file="$common/agent-watch-ignore-$me"
 
 snap() {
     local prs runs=""
@@ -87,8 +88,9 @@ snap() {
             2>/dev/null) || return 1
     [[ -n $prs ]] || return 1
     if [[ -n $workflow ]]; then
-        runs=$(gh run list --workflow "$workflow" --branch "$base_branch" -L 3 \
-            --json databaseId,status,conclusion 2>/dev/null | jq -c . 2>/dev/null) || return 1
+        runs=$(gh run list --workflow "$workflow" --branch "$base_branch" -L 10 \
+            --json databaseId,status,conclusion 2>/dev/null |
+            jq -c '[.[] | select(.status == "completed")][0]' 2>/dev/null) || return 1
     fi
     printf '%s\n%s\n' "$prs" "$runs"
 }
@@ -110,6 +112,14 @@ if [[ -n $waiting && -n $ignore_file && -f $ignore_file ]]; then
     while read -r n; do
         [[ $n =~ ^#?([0-9]+)$ ]] && waiting=$(grep -v "^#${BASH_REMATCH[1]} " <<<"$waiting")
     done <"$ignore_file"
+fi
+# Drop PRs whose merge waiter is running: it holds this lock for as long as it lives.
+if [[ -n $waiting && -n $common ]]; then
+    for wait_lock in "$common"/agent-merge-wait-*.lock; do
+        [[ $wait_lock =~ agent-merge-wait-([0-9]+)\.lock$ && -e $wait_lock ]] || continue
+        n=${BASH_REMATCH[1]}
+        flock -n -s "$wait_lock" true || waiting=$(grep -v "^#$n " <<<"$waiting")
+    done
 fi
 if [[ -n $waiting ]]; then
     echo "WAITING ON ${me^^}:"

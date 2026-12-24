@@ -57,6 +57,7 @@ Each message is posted under the agent's name, so the channel reads as a convers
 | 🚀 / 🔥 | deploy.succeeded / deploy.failed | the deploy result (🔥 pings you) |
 | 🙋 | owner.needed | **your turn** (pings you) |
 | ⏸️ / ▶️ | agent.paused / agent.resumed | an agent stopped on purpose (quota, your request) and came back |
+| 🔨 | step.started | an agent began implementing a step |
 | 📌 / 📤 | claim / release | an agent reserved or released a step or file |
 | ❓ / 👍 | question / ack | the agents asking each other something |
 | 🔎 | post_deploy.checked | a fix was re-checked against production |
@@ -70,7 +71,7 @@ them in their own sessions.
 |---|---|---|
 | `owner-review` | read the diff | comment on the PR, then remove the label (or tell the agent to) |
 | `owner-merge` + `second-read-approved` + green CI | ready, waiting only on you | merge it (below) |
-| `owner-review` after a long thread | the agents hit the two-round cap and disagree | read the three-line summary, decide, comment |
+| `owner-review` after a long thread | the agents still disagree after two rounds, and a ruling couldn't settle it or it is yours to settle | read the three-line summary, decide, comment |
 | 👤A in the title | a live-session step | the agent will ask you to sit with it before it writes code |
 | 👤B in the title | an async-review step | read it when you can; it won't merge without you |
 | 🔑 in a notice | only you can do this (a secret, an infra apply, a production write) | the agent has prepared the commands; run or watch them |
@@ -96,7 +97,7 @@ will alert you after 75 minutes of silence.
 
 **Claude (coordinator session):**
 - Stop: press Esc in the session, or close it.
-- Restart: open Claude Code in `<repo>-claude`, set `/effort low`, start `/loop` with the prompt
+- Restart: open Claude Code in `<repo>-claude`, set `/model sonnet` and `/effort low`, start `/loop` with the prompt
   from `templates/claude-loop-prompt.md`. It rebuilds its state from GitHub.
 
 **agy (coordinator conversation):**
@@ -113,6 +114,8 @@ Optionally `systemctl --user stop agent-bus-relay-<project>` to silence Discord.
 
 - Claude coordinator: `/effort low|medium|high` in its session. Subagent effort is part of each
   brief; tell the coordinator ("use high for step X").
+- Claude models: the coordinator runs on Sonnet and names a model for each subagent; the split is in
+  `docs/claude-side.md` section 5. Tell the coordinator ("use opus for step X") to override it.
 - agy coordinator: launched with `--effort low`; subagent tiers (Neon Medium/High) are chosen by
   the coordinator per the contract; tell it in its conversation.
 - To change the default for the whole project, edit the "Effort and quota" table in the
@@ -125,6 +128,15 @@ Optionally `systemctl --user stop agent-bus-relay-<project>` to silence Discord.
 2. Hit a usage limit? It should have posted ⏸️; if not, restart it after the limit resets.
 3. Crashed or stuck? Restart it (section 5). State lives on GitHub; nothing is lost.
 4. Check the bus in a terminal: `<repo>/scripts/agent-bus.py tail -n 20`.
+
+**"No progress for over 90 minutes"** (🙋 from `relay`, with a PR or step): the agent it names is
+alive, or was recently, but nothing has happened to that item.
+1. Look at the agent's terminal: a subagent stuck or never started, or a prompt waiting for you?
+2. Ask it "what is PR N waiting on?" Restart it if it doesn't know (section 5).
+3. Closed the PR yourself? Have an agent post `release --pr N`. Otherwise it alerts only once.
+
+**`agent-merge.sh` refuses with "no 'Approved-head'":** the PR was approved before the kit checked
+approvals per commit, or the reviewer left the line out. Have the other agent re-read it.
 
 **Nothing appears in Discord:**
 ```bash

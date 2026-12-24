@@ -9,7 +9,8 @@ terminal in <repo>-agy:
    └─ COORDINATOR conversation (lane state, watching, labels, merges, notices)
        ├─ background: scripts/agent-bus.py watch --me agy   and/or   gh event listen
        ├─ subagent conversation per task: "implement step X"  (Neon Medium)
-       └─ subagent conversation per task: "second read of PR N" (Neon Medium)
+       ├─ subagent conversation per task: "second read of PR N" (Neon Medium)
+       └─ background: scripts/agent-merge.sh <n> --wait, per approved PR
 ```
 
 Only the coordinator runs `watch`. Subagents `post` their own events, or the coordinator posts
@@ -53,7 +54,7 @@ prompt with "Re-read the contract first."
 - A fresh subagent conversation per task: implement step X, apply a review, or second-read PR N.
   Briefs: `templates/subagent-briefs.md` (the same as Claude's).
 - **Neon Medium** by default. **Neon High** only upfront for 👤A steps or when the owner asks, or
-  after a subagent returns `ESCALATE_HIGH`.
+  after a subagent returns `ESCALATE_HIGH`, which includes ruling on a round-2 dispute.
 - The coordinator verifies the subagent's labels and claims on GitHub before relaying them.
 
 ## 5. Permissions (settings file)
@@ -65,7 +66,8 @@ prompt with "Re-read the contract first."
   `agy usage`, `scripts/agent-merge.sh`, `scripts/gh-watch.sh`, and `scripts/agent-bus.py` in
   every invocation form the agent uses (bare, `python3`, `python3 -I`, `.venv/bin/python`). A
   form missing from the list stalls the loop on a prompt nobody answers.
-- **deny:** force-push, `git reset --hard`, `rm -rf`.
+- **deny:** force-push, `git reset --hard`, `rm -rf`. Nothing in the method needs a force-push: a
+  pushed branch is updated by merging the base into it.
 - **ask:** `psql`, `ssh`, and cloud/infra CLIs: anything that reaches production waits for the
   owner.
 
@@ -77,6 +79,8 @@ secrets; it holds none.
 - `scripts/agent-bus.py watch --me agy` in the background: wakes on events for agy or all.
 - `gh event listen` and/or `scripts/gh-watch.sh --me agy`: the GitHub backstop, for owner merges,
   label changes and deploys. At least one GitHub check every 30 minutes.
+- `scripts/agent-merge.sh <n> --wait` in the background for each approved PR of its own. Its exit
+  codes are in `claude-side.md` section 4.
 - A `heartbeat` each tick (`--to all`), so the relay's liveness check stays quiet.
 
 ## 7. Quota

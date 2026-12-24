@@ -476,3 +476,100 @@ class TestConfiguration:
         monkeypatch.setenv("AGENT_KIT_CONFIG", str(cfg))
         monkeypatch.setenv("AGENT_BUS_AGENTS", "gamma,delta")
         assert load_bus("agent_bus_env").AGENTS == ("gamma", "delta")
+
+
+class TestProgress:
+    """Work standing still while heartbeats go on."""
+
+    T0 = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+
+    def _ev(self, sender, type_, minute=0, to="all", **kw):
+        if type_ in bus.PR_TYPES:
+            kw.setdefault("pr", 12)
+        ev = bus.make_event(sender, to, type_, **kw)
+        ev["ts"] = bus.iso(self.T0 + timedelta(minutes=minute))
+        return ev
+
+    def _stalled(self, *events, at):
+        prog = bus.Progress(self.T0)
+        for ev in events:
+            prog.saw(ev)
+        return [
+            (key, item["holder"]) for key, item in prog.stalled(self.T0 + timedelta(minutes=at))
+        ]
+
+    def test_heartbeats_do_not_count_as_progress(self):
+        asked = self._ev("claude", "review.requested", to="agy")
+        beat = self._ev("agy", "heartbeat", 85)
+        assert self._stalled(asked, beat, at=89) == []
+        assert self._stalled(asked, beat, at=91) == [(("pr", 12), "agy")]
+
+    @pytest.mark.parametrize(
+        "sender, type_, holder",
+        [
+            ("claude", "pr.opened", "claude"),
+            ("claude", "review.requested", "agy"),
+            ("agy", "review.changes_requested", "claude"),
+            ("agy", "review.approved", "claude"),
+        ],
+    )
+    def test_whose_hands_a_pr_is_in(self, sender, type_, holder):
+        assert self._stalled(self._ev(sender, type_), at=100) == [(("pr", 12), holder)]
+
+    def test_a_started_step_counts_until_its_pr_opens(self):
+        started = self._ev("claude", "step.started", step="B.3")
+        opened = self._ev("claude", "pr.opened", 60, step="B.3")
+        assert self._stalled(started, at=100) == [(("step", "B.3"), "claude")]
+        assert self._stalled(started, opened, at=100) == []
+
+    @pytest.mark.parametrize("last", ["pr.merged", "release", "owner.needed"])
+    def test_merged_released_or_waiting_on_the_owner_is_not_stalled(self, last):
+        opened = self._ev("claude", "pr.opened", step="B.3")
+        assert self._stalled(opened, self._ev("claude", last, 5, pr=12), at=500) == []
+
+    def test_work_back_from_the_owner_counts_again(self):
+        events = [
+            self._ev("claude", "owner.needed", to="owner", pr=12),
+            self._ev("claude", "review.requested", 200, to="agy"),
+        ]
+        assert self._stalled(*events, at=280) == []
+        assert self._stalled(*events, at=291) == [(("pr", 12), "agy")]
+
+    def test_a_pause_stops_the_clock(self):
+        until = bus.iso(self.T0 + timedelta(minutes=300))
+        asked = self._ev("claude", "review.requested", to="agy")
+        paused = self._ev("agy", "agent.paused", 10, until=until)
+        back = self._ev("agy", "agent.resumed", 200)
+        assert self._stalled(asked, paused, at=299) == []
+        assert self._stalled(asked, paused, at=391) == [(("pr", 12), "agy")]
+        assert self._stalled(asked, paused, back, at=280) == []
+        assert self._stalled(asked, paused, back, at=291) == [(("pr", 12), "agy")]
+
+    def test_step_started_needs_a_step(self):
+        with pytest.raises(ValueError):
+            bus.make_event("claude", "all", "step.started")
+
+    def test_zero_minutes_turns_it_off(self, monkeypatch):
+        monkeypatch.setattr(bus, "STALL", timedelta(0))
+        assert self._stalled(self._ev("claude", "pr.opened"), at=9999) == []
+
+    def test_the_relay_alerts_once_across_restarts(self, root, tmp_path, monkeypatch):
+        cfg = tmp_path / "discord.json"
+        cfg.write_text(json.dumps({"webhook_url": "https://example.invalid/x"}))
+        monkeypatch.setenv("AGENT_BUS_DISCORD", str(cfg))
+        monkeypatch.setattr(bus, "LIVENESS", timedelta(days=9))
+        _post(root, sender="claude", to="agy", type_="review.requested")
+        start = bus.now_utc()
+
+        def run():
+            """One relay life: up at `start`, then 91 minutes later."""
+            times = iter([start])
+            clock = lambda: next(times, start + timedelta(minutes=91))  # noqa: E731
+            return bus.relay(root, send=lambda url, p: (204, 0), once=True, clock=clock)
+
+        run()
+        run()
+        events = [ev for ev, _ in bus._read_complete_lines(bus.events_path(root), 0)]
+        alerts = [ev for ev in events if ev["type"] == "owner.needed"]
+        assert len(alerts) == 1
+        assert alerts[0]["pr"] == 535 and "with agy: the second read" in alerts[0]["note"]

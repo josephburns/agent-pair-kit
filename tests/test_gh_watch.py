@@ -3,6 +3,7 @@
 Runs against a stub `gh` that serves canned JSON from files, inside a throwaway git repo.
 """
 
+import fcntl
 import json
 import os
 import shutil
@@ -27,7 +28,10 @@ STUB_GH = textwrap.dedent(
         n=$(cat "$STUB/calls" 2>/dev/null || echo 0); echo $((n + 1)) > "$STUB/calls"
         if (( n >= 2 )) && [[ -e $STUB/prs2.json ]]; then cat "$STUB/prs2.json"
         else cat "$STUB/prs.json"; fi ;;
-      "run list"*) echo "$*" >> "$STUB/run_lists"; echo '[]' ;;
+      "run list"*) echo "$*" >> "$STUB/run_lists"; 
+        n=$(cat "$STUB/run_calls" 2>/dev/null || echo 0); echo $((n + 1)) > "$STUB/run_calls"
+        if (( n >= 1 )) && [[ -e $STUB/runs2.json ]]; then cat "$STUB/runs2.json"
+        else cat "$STUB/runs.json" 2>/dev/null || echo '[]'; fi ;;
       *) echo "stub gh: unexpected: $*" >&2; exit 1 ;;
     esac
     """
@@ -131,3 +135,25 @@ def test_deploys_are_watched_on_the_configured_workflow(watch):
 def test_bad_arguments_are_refused(watch, tmp_path):
     result = subprocess.run([str(SCRIPT), "--me", "Bad Name"], capture_output=True, text=True)
     assert result.returncode == 1 and "usage" in result.stderr
+
+
+def test_a_pr_with_a_merge_waiter_is_not_reported(watch):
+    lock = watch.repo / ".git" / "agent-merge-wait-9.lock"
+    lock.touch()
+    prs = [pr(9, "author:claude", "second-read-approved")]
+    with open(lock) as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert "WAITING" not in watch(prs).stdout
+    assert "#9 " in watch(prs).stdout  # a lock file left by a finished waiter hides nothing
+
+
+def test_only_a_finished_deploy_wakes_it(watch):
+    done = {"databaseId": 1, "status": "completed", "conclusion": "success"}
+    started = {"databaseId": 2, "status": "in_progress", "conclusion": ""}
+    (watch.data / "runs.json").write_text(json.dumps([done]))
+    (watch.data / "runs2.json").write_text(json.dumps([started, done]))
+    assert "no change" in watch([]).stdout
+    (watch.data / "run_calls").unlink()
+    failed = {**started, "status": "completed", "conclusion": "failure"}
+    (watch.data / "runs2.json").write_text(json.dumps([failed, done]))
+    assert watch([]).stdout.startswith("CHANGED")
