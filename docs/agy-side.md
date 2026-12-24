@@ -5,12 +5,13 @@
 ```
 systemd --user: agy server run                ← the DAEMON (survives client restarts)
 terminal in <repo>-agy:
-  agy --server --add-dir <repo> --add-dir <bus dir> --effort low --settings <settings.json>
+  agy --server --add-dir <repo> --add-dir <bus dir> --add-dir <repo>-agy-review \
+      --add-dir <repo>-agy-merge --effort low --settings <settings.json>
    └─ COORDINATOR conversation (lane state, watching, labels, merges, notices)
-       ├─ background: scripts/agent-bus.py watch --me agy   and/or   gh event listen
-       ├─ subagent conversation per task: "implement step X"  (Neon Medium)
-       ├─ subagent conversation per task: "second read of PR N" (Neon Medium)
-       └─ background: scripts/agent-merge.sh <n> --wait, per approved PR
+       ├─ background: scripts/agent-bus.py watch --me agy   and   scripts/gh-watch.sh --me agy
+       ├─ subagent conversation per task: "implement step X"  (Neon Medium), in <repo>-agy
+       ├─ subagent conversation per task: "second read of PR N" (Neon Medium), in <repo>-agy-review
+       └─ background: scripts/agent-merge.sh <n> --wait, per approved PR, from <repo>-agy-merge
 ```
 
 Only the coordinator runs `watch`. Subagents `post` their own events, or the coordinator posts
@@ -33,6 +34,8 @@ cd <repo>-agy
 agy --server \
     --add-dir <repo> \
     --add-dir <bus dir> \
+    --add-dir <repo>-agy-review \
+    --add-dir <repo>-agy-merge \
     --effort low \
     --settings <path>/agy-settings.json
 ```
@@ -40,6 +43,9 @@ agy --server \
 - `--add-dir <repo>`: the worktree's `.git`, virtualenv and env file resolve into the main
   checkout.
 - `--add-dir <bus dir>`: the bus (`AGENT_BUS_DIR`) sits outside every repo.
+- `--add-dir <repo>-agy-review` and `-agy-merge`: a worktree per role, as on the Claude side
+  (`claude-side.md` section 2), so a merge or a review never disturbs an edit in progress. Keep the
+  merge worktree detached at `origin/<base>`.
 - `--effort low`: the coordinator only reads labels and starts subagents.
 - `--settings`: the permission file (section 5).
 
@@ -55,6 +61,7 @@ prompt with "Re-read the contract first."
   Briefs: `templates/subagent-briefs.md` (the same as Claude's).
 - **Neon Medium** by default. **Neon High** only upfront for 👤A steps or when the owner asks, or
   after a subagent returns `ESCALATE_HIGH`, which includes ruling on a round-2 dispute.
+- Name the model on every subagent call, never `inherit`: the coordinator's is the low-effort one.
 - The coordinator verifies the subagent's labels and claims on GitHub before relaying them.
 
 ## 5. Permissions (settings file)
@@ -77,7 +84,7 @@ secrets; it holds none.
 ## 6. Watching
 
 - `scripts/agent-bus.py watch --me agy` in the background: wakes on events for agy or all.
-- `gh event listen` and/or `scripts/gh-watch.sh --me agy`: the GitHub backstop, for owner merges,
+- `scripts/gh-watch.sh --me agy` in the background: the GitHub backstop, for owner merges,
   label changes and deploys. At least one GitHub check every 30 minutes.
 - `scripts/agent-merge.sh <n> --wait` in the background for each approved PR of its own. Its exit
   codes are in `claude-side.md` section 4.
