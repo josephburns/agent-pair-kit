@@ -25,6 +25,8 @@ in the file named by AGENT_KIT_CONFIG. The file is parsed, never executed. "~" i
     AGENT_BUS_REPO      "owner/name" on GitHub, for PR links in Discord (or "repo" in the
                         Discord config). Without it, PRs show as plain "#12".
     AGENT_BUS_LIVENESS_MINUTES   silence before the relay alerts the owner (default 75).
+    AGENT_BUS_STALL_MINUTES      how long a PR or step may sit in an agent's hands with no
+                                 progress before the relay alerts the owner (default 90; 0 = off).
 """
 
 from __future__ import annotations
@@ -84,6 +86,7 @@ def _agents_from_env() -> tuple[str, ...]:
 
 
 LIVENESS = timedelta(minutes=int(os.environ.get("AGENT_BUS_LIVENESS_MINUTES") or 75))
+STALL = timedelta(minutes=int(os.environ.get("AGENT_BUS_STALL_MINUTES") or 90))
 AGENTS = _agents_from_env()
 SENDERS = (*AGENTS, "relay")
 RECIPIENTS = (*AGENTS, "owner", "all")
@@ -101,6 +104,7 @@ TYPES = PR_TYPES | {
     "owner.needed",
     "agent.paused",
     "agent.resumed",
+    "step.started",
     "claim",
     "release",
     "question",
@@ -121,6 +125,7 @@ EMOJI = {
     "owner.needed": "🙋",
     "agent.paused": "⏸️",
     "agent.resumed": "▶️",
+    "step.started": "🔨",
     "claim": "📌",
     "release": "📤",
     "question": "❓",
@@ -184,6 +189,8 @@ def validate(ev: dict) -> dict:
     parse_ts(ev["ts"])
     if ev["type"] in PR_TYPES and not isinstance(ev.get("pr"), int):
         raise ValueError(f"{ev['type']} needs an integer pr")
+    if ev["type"] == "step.started" and not ev.get("step"):
+        raise ValueError("step.started needs a step")
     if len(ev.get("note") or "") > MAX_NOTE:
         raise ValueError(f"note is over {MAX_NOTE} characters")
     if ev.get("until"):
@@ -560,14 +567,107 @@ class Liveness:
         return out
 
 
+class Progress:
+    """Which PRs and steps sit in an agent's hands, and since when (docs/agent-bus.md).
+
+    Liveness catches an agent that went quiet; this catches one that still posts heartbeats
+    while its work stands still. Everything is derived from the bus, so a relay restart
+    rebuilds it by replaying the file. An item that waits on the owner never counts as stalled.
+    """
+
+    def __init__(self, started: datetime):
+        self.started = started
+        # ("pr", 12) or ("step", "B.3") -> {holder, doing, since, step, alerted}
+        self.items: dict[tuple, dict] = {}
+        self.resumed: dict[str, datetime] = {}  # when each agent last came back from a pause
+        self.paused: dict[str, datetime | None] = {}
+
+    @staticmethod
+    def _keys(ev: dict) -> list[tuple]:
+        """The items an event is about: its PR if it names one, else its step."""
+        if ev.get("pr"):
+            return [("pr", ev["pr"])]
+        return [("step", ev["step"])] if ev.get("step") else []
+
+    def _put(self, key: tuple, ev: dict, holder: str | None, doing: str) -> None:
+        old = self.items.get(key, {})
+        self.items[key] = {
+            "holder": holder,
+            "doing": doing,
+            "since": parse_ts(ev["ts"]),
+            "step": ev.get("step") or old.get("step"),
+            "alerted": False,
+        }
+
+    def _drop(self, ev: dict) -> None:
+        for key in self._keys(ev):
+            item = self.items.pop(key, None) or {}
+            step = ev.get("step") or item.get("step")
+            self.items.pop(("step", step), None)
+
+    def saw(self, ev: dict) -> None:
+        type_, sender = ev["type"], ev["from"]
+        if sender == "relay":
+            # Our own alert, read back (or replayed after a restart): don't raise it twice.
+            for key in self._keys(ev) if type_ == "owner.needed" else ():
+                if key in self.items:
+                    self.items[key]["alerted"] = True
+            return
+        if type_ == "agent.paused":
+            self.paused[sender] = parse_ts(ev["until"]) if ev.get("until") else None
+        elif sender in self.paused:
+            del self.paused[sender]
+            self.resumed[sender] = parse_ts(ev["ts"])
+
+        others = [a for a in AGENTS if a != sender]
+        other = ev["to"] if ev["to"] in others else others[0] if len(others) == 1 else None
+        if type_ == "step.started":
+            self._put(("step", ev["step"]), ev, sender, "implementing it")
+        elif type_ == "pr.opened":
+            self.items.pop(("step", ev.get("step")), None)
+            self._put(("pr", ev["pr"]), ev, sender, "requesting its second read")
+        elif type_ == "review.requested":
+            self.items.pop(("step", ev.get("step")), None)
+            self._put(("pr", ev["pr"]), ev, other, "the second read")
+        elif type_ == "review.changes_requested":
+            self._put(("pr", ev["pr"]), ev, other, "applying the review")
+        elif type_ == "review.approved":
+            self._put(("pr", ev["pr"]), ev, other, "merging it")
+        elif type_ in ("pr.merged", "release"):
+            self._drop(ev)
+        elif type_ == "owner.needed":
+            for key in self._keys(ev):  # the owner's turn, until the next event about it
+                self.items.pop(key, None)
+
+    def stalled(self, now: datetime) -> list[tuple[tuple, dict]]:
+        if not STALL:
+            return []
+        out = []
+        for key, item in self.items.items():
+            holder = item["holder"]
+            # Never count time before this relay was up, or time the holder was paused.
+            since = max(item["since"], self.started, self.resumed.get(holder, self.started))
+            if holder in self.paused:
+                until = self.paused[holder]
+                if until is None or now < until:
+                    continue
+                since = max(since, until)
+            if now - since >= STALL and not item["alerted"]:
+                out.append((key, item))
+        return out
+
+
 def relay(root: Path | None = None, *, send=send_discord, once: bool = False, clock=now_utc) -> int:
     root = root or bus_dir()
     ensure_dir(root)
     cfg = json.loads(config_path().read_text())
     url, owner = cfg["webhook_url"], str(cfg.get("owner_user_id") or "")
     repo = os.environ.get("AGENT_BUS_REPO") or str(cfg.get("repo") or "")
-    live = Liveness(clock())
+    started = clock()
+    live = Liveness(started)
     minutes = int(LIVENESS.total_seconds() // 60)
+    progress = Progress(started)
+    stall_minutes = int(STALL.total_seconds() // 60)
 
     def deliver(payload: dict) -> bool | None:
         """True once Discord accepts it, False if Discord refuses it for good (skip it), and
@@ -600,6 +700,10 @@ def relay(root: Path | None = None, *, send=send_discord, once: bool = False, cl
         if events_path(root).exists():
             for ev, _ in _read_complete_lines(events_path(root), 0):
                 live.seed(ev)
+                try:
+                    progress.saw(validate(ev))
+                except (ValueError, TypeError):
+                    continue
         deliver(
             {"username": "relay", "content": "▶️ relay started", "allowed_mentions": {"parse": []}}
         )
@@ -615,6 +719,7 @@ def relay(root: Path | None = None, *, send=send_discord, once: bool = False, cl
                 if ev["type"] != "heartbeat" and deliver(discord_message(ev, owner, repo)) is None:
                     return 0  # once mode: leave it unread for the next run
                 live.saw(ev)
+                progress.saw(ev)
                 save_cursor(root, "relay", cur)  # only after Discord took it
             if not events and final != before:
                 save_cursor(root, "relay", final)
@@ -627,6 +732,21 @@ def relay(root: Path | None = None, *, send=send_discord, once: bool = False, cl
                         "owner.needed",
                         note=f"No word from {agent} for over {minutes} minutes and no "
                         "pause posted. It may have stopped.",
+                    ),
+                    root,
+                )
+            for (kind, name), item in progress.stalled(clock()):
+                item["alerted"] = True
+                where = f"with {item['holder']}" if item["holder"] else "with the agents"
+                append(
+                    make_event(
+                        "relay",
+                        "owner",
+                        "owner.needed",
+                        pr=name if kind == "pr" else None,
+                        step=name if kind == "step" else item["step"],
+                        note=f"No progress for over {stall_minutes} minutes. It is {where}: "
+                        f"{item['doing']}.",
                     ),
                     root,
                 )
