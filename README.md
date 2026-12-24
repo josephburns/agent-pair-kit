@@ -85,6 +85,7 @@ In ten minutes:
 | `docs/agent-bus.md` | bus design, event types, configuration, relay |
 | `bin/agent-bus.py` | the bus: `post`, `watch`, `tail`, `claims`, `relay` (stdlib Python 3.11+) |
 | `bin/agent-merge.sh` | the merge gate (needs `gh`, `jq`, `flock`) |
+| `bin/agent-start.sh` | starts one coordinator: checks, worktrees, model, prompt (needs `flock`; `gh` to spot merged branches) |
 | `bin/gh-watch.sh` | the GitHub backstop watcher for a coordinator (needs `gh`, `jq`) |
 | `templates/kit.env.example` | `.agent-kit.env`: per-project settings, no secrets |
 | `templates/systemd/agent-bus-relay.service` | relay user unit (rendered per project) |
@@ -94,7 +95,7 @@ In ten minutes:
 | `templates/subagent-briefs.md` | implement step X, second read of PR N, apply a review, resolve a conflict, rule on a dispute |
 | `templates/github-labels.sh` | creates the label set (idempotent, dry run by default) |
 | `install.sh` | installs scripts, config, labels and relay unit into a repo (dry run by default) |
-| `tests/` | pytest suites for the three scripts |
+| `tests/` | pytest suites for the four scripts |
 
 ## Quickstart for a new project
 
@@ -106,18 +107,17 @@ In ten minutes:
    ./install.sh --target ~/code/<project> --project <project>
    ./install.sh --target ~/code/<project> --project <project> --apply
    ```
-   Commit `scripts/agent-bus.py`, `scripts/agent-merge.sh`, `scripts/gh-watch.sh` and
-   `.agent-kit.env` in a PR. Check
+   Fill in the two prompt templates as `docs/agents/prompts/claude-loop.md` and `agy-coordinator.md`,
+   and copy `templates/agy-settings.json` to `docs/agents/`. Commit them, `scripts/agent-*`,
+   `scripts/gh-watch.sh` and `.agent-kit.env` in a PR. Check
    `AGENT_KIT_DEPLOY_WORKFLOW` and `AGENT_KIT_BASE_BRANCH` in `.agent-kit.env`.
 3. **Owner: Discord and relay** (`docs/owner-guide.md` section 1): webhook, config file 0600,
    `systemctl --user enable --now agent-bus-relay-<project>`, `loginctl enable-linger`.
 4. **Worktrees:** `<project>-claude`, `<project>-claude-review`, `<project>-claude-merge`
    (detached), and the same three for agy. Per-agent test databases/ports if tests share resources.
-5. **Start agy** (`docs/agy-side.md`): daemon, then the coordinator client with `--add-dir` for
-   the main checkout, the bus dir and its review and merge worktrees, `--effort low`,
-   `--settings` from the template. Paste the coordinator prompt.
-6. **Start Claude** (`docs/claude-side.md`): session in `<project>-claude`, `/model sonnet`, `/effort low`,
-   `/loop` with the loop prompt.
+5. **Start agy** (`docs/agy-side.md`): the daemon, then `scripts/agent-start.sh agy` from the main
+   checkout.
+6. **Start Claude** (`docs/claude-side.md`): `scripts/agent-start.sh claude`.
 7. **Trial run.** Make the kit-install PR the first one through the loop: Claude opens it, agy
    second-reads it, Claude merges it with `agent-merge.sh`. Watch Discord show each step.
 

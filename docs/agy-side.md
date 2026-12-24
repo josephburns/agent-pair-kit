@@ -30,6 +30,13 @@ If your agy install doesn't ship a unit, `agy server run` in a tmux pane works t
 ## 3. Launching the coordinator
 
 ```bash
+<repo>/scripts/agent-start.sh agy        # --note "start with B.3" adds a one-off instruction
+```
+
+It checks the daemon and the relay, moves the worktrees to the base branch (never touching unfinished
+work), and runs the command below with the filled-in prompt. By hand:
+
+```bash
 cd <repo>-agy
 agy --server \
     --add-dir <repo> \
@@ -100,6 +107,6 @@ counts as resumed; `agent.resumed` makes it explicit.
 ## 8. Restart checklist
 
 1. Daemon up? (`systemctl --user status …`)
-2. Relaunch the client with the command in section 3.
-3. Paste the coordinator prompt with "Re-read the contract first."
-4. Check its first heartbeat appears (`scripts/agent-bus.py tail -n 5`).
+2. `<repo>/scripts/agent-start.sh agy`. By hand: the command in section 3, then paste the coordinator
+   prompt with "Re-read the contract first."
+3. Check its first heartbeat appears (`scripts/agent-bus.py tail -n 5`).

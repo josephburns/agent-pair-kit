@@ -5,7 +5,8 @@
 #              [--agents claude,agy] [--force] [--no-labels] [--no-relay] [--apply]
 #
 # Dry run by default: prints every action. --apply does them:
-#   1. copies bin/agent-bus.py, bin/agent-merge.sh, bin/gh-watch.sh into <repo>/scripts/
+#   1. copies bin/agent-bus.py, bin/agent-merge.sh, bin/agent-start.sh, bin/gh-watch.sh into
+#      <repo>/scripts/
 #      (an existing different file is kept unless --force);
 #   2. writes <repo>/.agent-kit.env from templates/kit.env.example if it doesn't exist;
 #   3. creates or updates the GitHub labels (templates/github-labels.sh);
@@ -18,7 +19,7 @@ kit=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 target="" project="" repo="" agents="claude,agy" apply=false force=false labels=true relay=true
 
 usage() {
-    sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 while [[ $# -gt 0 ]]; do
@@ -69,7 +70,7 @@ say ""
 
 # --- 1. scripts --------------------------------------------------------------------------------
 act "mkdir $target/scripts" mkdir -p "$target/scripts"
-for f in agent-bus.py agent-merge.sh gh-watch.sh; do
+for f in agent-bus.py agent-merge.sh agent-start.sh gh-watch.sh; do
     dest="$target/scripts/$f"
     if [[ -e $dest ]] && ! cmp -s "$kit/bin/$f" "$dest"; then
         if $force; then
@@ -151,4 +152,6 @@ say "  - systemctl --user enable --now ${unit%.service}"
 say "  - loginctl enable-linger \"\$USER\"   (once per machine)"
 say "  - worktrees: git -C $target worktree add ../$(basename "$target")-<agent> ... (docs/claude-side.md)"
 say "  - contract: copy $kit/docs/contract-template.md into the repo's plans and fill it in"
-say "  - agy settings: copy $kit/templates/agy-settings.json and adjust (docs/agy-side.md)"
+say "  - prompts: fill in $kit/templates/*-prompt.md as docs/agents/prompts/claude-loop.md and"
+say "    agy-coordinator.md; then start each agent with scripts/agent-start.sh"
+say "  - agy settings: copy $kit/templates/agy-settings.json to docs/agents/ and adjust (docs/agy-side.md)"
