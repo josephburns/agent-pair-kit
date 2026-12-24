@@ -100,6 +100,13 @@ else
         render_env
 fi
 
+for f in .agent-kit.env scripts/{agent-bus.py,agent-merge.sh,agent-start.sh,gh-watch.sh}; do
+    # A tracked file is never reported, whatever .gitignore says.
+    if git -C "$target" check-ignore -q "$f"; then
+        say "warning: git ignores $f, so it won't be committed; add '!$f' to .gitignore"
+    fi
+done
+
 # --- 3. labels -----------------------------------------------------------------------------------
 if $labels; then
     if [[ -z $repo ]]; then

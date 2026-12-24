@@ -100,7 +100,7 @@ In ten minutes:
 | `templates/plan.md`, `steps.md`, `queue.md` | the owner's outcome plan, the agents' steps file, the work queue |
 | `templates/github-labels.sh` | creates the label set (idempotent, dry run by default) |
 | `install.sh` | installs scripts, config, labels and relay unit into a repo (dry run by default) |
-| `tests/` | pytest suites for the four scripts |
+| `tests/` | pytest suites for the four scripts and the installer |
 
 ## Quickstart for a new project
 
@@ -194,7 +194,10 @@ and waves:
     is included; the agents should post heartbeats `--to all` as before.
 11. **Upgrading a project that already runs the kit.** Rerun `install.sh --force --apply`, bring its
     contract and prompts up to date, then restart the relay and both coordinators. PRs approved
-    earlier have no `Approved-head:` line, so they need a fresh second read.
+    earlier have no `Approved-head:` line, so they need a fresh second read. Two things to look for:
+    signatures must be lower case (`— claude`, not `— Claude`) or the approval isn't counted, and the
+    merge lock is `agent-merge.lock` in the git common directory, so update any runbook or script that
+    names an older lock.
 12. **No CI for the kit itself.** There is no remote yet; tests run locally.
 
 ## License

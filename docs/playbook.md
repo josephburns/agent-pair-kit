@@ -49,12 +49,13 @@ a very large plan (about 40 steps or more), where picking one at a time makes th
 branch working, and names its files. Prefer steps that touch different files, so both agents can build at
 once. Put the riskiest unknown first: a probe that can sink the plan should be step 1, not step 9.
 
-**What needs the owner** is decided by area, in the contract, not step by step. The breakdown applies it.
+**What needs the owner** is decided by area, in the contract, not step by step. The breakdown applies it,
+so an area missing from the contract never reaches the owner: use the checklist in `contract-template.md`.
 
 ## 4. Workflow for one step
 
 1. **Branch** fresh in the subagent's worktree: `git fetch origin && git checkout -b
-   <plan id>/<step id> origin/<base>`. Check open PRs and claims for the step's hot files.
+   <plan id>/<step id> origin/<base>`. Check open PRs and claims for the step's files.
 2. **Implement.** Code, its test, and the docs it changes, in one PR. Lint and tests pass locally.
    A 👤A step starts with the owner agreeing the approach, and the owner sees the diff before the
    PR opens.
@@ -110,7 +111,7 @@ open ──► second-read-requested ──► changes-requested ──► secon
 ## 6. One active PR per agent
 
 An agent has at most one PR that is not yet `second-read-approved`. An approved PR that waits
-only on the owner does not block the agent's next step, but it keeps its hot files and its
+only on the owner does not block the agent's next step, but it keeps all its files and its
 migration slot until it merges. One open migration PR per app/module.
 
 ## 7. Review rounds

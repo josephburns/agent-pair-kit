@@ -20,11 +20,21 @@ Placeholders:
 | `{{AGENT_LIMITS}}` | what only one agent can do, e.g. *only claude can read the cloud logs* |
 | `{{HOT_FILES}}` | the hot-file list |
 | `{{OWNER_ONLY_AREAS}}` | what always gets `owner-merge` |
-| `{{OWNER_A_AREAS}}`, `{{OWNER_B_AREAS}}` | kinds of change in each owner tier |
+| `{{OWNER_A_AREAS}}`, `{{OWNER_B_AREAS}}` | kinds of change in each owner tier. Go through the checklist below: breakdowns use these lists, not their own judgement, so an area left out never reaches the owner |
 | `{{TEST_COMMAND}}`, `{{LINT_COMMAND}}` | `.venv/bin/pytest -n 4`, `.venv/bin/ruff check .` |
 | `{{BREAKDOWN_APPROVAL}}` | *The owner approves every breakdown (`owner-review`, `owner-merge`).* Later, once trusted: *only if it has questions, owner steps or anything in rule 4's owner-only areas* |
 | `{{QUOTA_RULES}}` | per-agent quota thresholds |
 | `{{STALL_MINUTES}}` | `90` (`AGENT_BUS_STALL_MINUTES`) |
+
+**Checklist for what needs the owner.** Put each in rule 4 (`owner-merge`), 👤A, 👤B or nowhere, on purpose:
+- money: charges, refunds, prices, and any write to a third party's account, whichever file does it;
+- sign-in, sign-up, sessions, admin pages, rate limits;
+- webhook verification, OAuth and token handling, secret and key rotation;
+- limits on uploads and on URLs the app fetches;
+- keeping one customer's data out of another's: the boundary itself, then caches, billing, background tasks;
+- what is kept, deleted or promised: retention, account deletion, privacy and terms text;
+- infrastructure the owner applies;
+- CI: secrets, cloud permissions, workflow permissions, third-party actions, the rollback path.
 
 ---
 
@@ -43,7 +53,8 @@ are working on, without the owner passing messages. *What* they work on is in th
    review before asking to merge.
 2. **One open PR per file.** Every step lists the files it will touch. Don't start a step while an open
    PR or another agent's claim covers any of them. If a step turns out to need another file, check
-   that it is free, then add it to the claim.
+   that it is free, then add it to the claim. One-line edits to `{{QUEUE_PATH}}` (a moved link, a finished
+   job) are exempt, so a PR waiting on the owner doesn't block the queue.
 3. **Hot files take turns.** The same rule, for files many steps touch. Keep edits to them small and
    merge them soon:
    {{HOT_FILES}}
@@ -81,24 +92,32 @@ are working on, without the owner passing messages. *What* they work on is in th
 
 **The queue, `{{QUEUE_PATH}}`, is the only list of approved work.** Only the owner adds to it, removes
 from it or reorders it. An agent makes the edit when the owner says so, and quotes them in the PR.
-An agent that finds something worth doing proposes it to the owner; it never queues it itself.
+An agent that finds something worth doing proposes it to the owner; it never queues it itself. Upkeep needs
+no asking: a breakdown updates its plan's link when the plan moves to `active/`, and the PR that finishes a
+plan or a small job removes its row.
 
 **Choosing the next step.** When you have no active PR of your own, take the first of these that you can:
-1. the first or second plan in the queue, if it has no steps file yet: break it down (below). Leave later
-   ones, because a breakdown goes stale while it waits;
+1. the first or second plan in the queue, if it has no steps file yet and nobody has an open PR or a claim
+   for its `<plan id>.0`: break it down (below). Leave later ones, because a breakdown goes stale while it
+   waits;
 2. a step of the first plan in the queue; if none is ready, of the next plan, and so on;
 3. a small job from the queue. Between two plan steps, take one that has waited more than a week.
 
 A step is **ready** when everything in its Needs is done, its files are free (rules 2 and 3), nobody
 has claimed it, and you can do it ({{AGENT_LIMITS}}). 👤A steps also wait for the owner to be there.
 
+A later plan's ready steps may be built while an earlier plan is blocked. If a plan must wait for something,
+such as a launch or another plan, its breakdown makes that an owner step (🔑) that the waiting steps
+list in Needs.
+
 **Claiming.** Post `claim --step <id> --files <paths>`, then run `agent-bus.py claims`. If the other
 agent's claim on the same step or files is there and earlier, release yours and choose again.
 
 **What is done.** Branches are named `<plan id>/<step id>`, for example `pause/pause.3`, or
 `job/job.footer-year` for a small job. A step is done when a PR from its branch has merged:
-`gh pr list --state merged --limit 200 --json headRefName`. Owner steps have no PR, so they are ticked in
-the steps file.
+`gh pr list --state merged --search "head:<plan id>/" --limit 200 --json headRefName` (`head:job/` for
+small jobs). Always search by the plan's prefix: a plain list of recent PRs loses older steps. Owner steps
+have no PR, so they are ticked in the steps file.
 
 **If nothing is ready,** say so once: post `owner.needed` naming what everything waits on, then stay idle.
 If the queue is empty, say that instead.
@@ -127,7 +146,7 @@ take steps only from your own lanes, in their order.
 ## Workflow for one step
 
 1. **Branch** in your own worktree: `git fetch origin && git checkout -b
-   <plan id>/<step id> origin/{{BASE_BRANCH}}`. Check open PRs and claims for your hot files.
+   <plan id>/<step id> origin/{{BASE_BRANCH}}`. Check open PRs and claims for your files.
 2. **Implement.** Code, test, docs, one PR. Run `{{LINT_COMMAND}}` and `{{TEST_COMMAND}}`. A 👤A
    step starts with the owner agreeing the approach.
 3. **Squash against the merge base**, then check `git diff --stat origin/{{BASE_BRANCH}}...HEAD`.
@@ -144,6 +163,8 @@ workflow runs, so either agent can stop, restart or be replaced and pick up wher
 
 **Telling the agents apart.** Both act as the same GitHub user, so:
 - every PR body, review and comment ends with `— {{AGENT_A}}` or `— {{AGENT_B}}`;
+- the signature is the last line, spelled exactly like that, in lower case: `agent-merge.sh` reads who
+  approved from it;
 - every PR carries `author:{{AGENT_A}}` or `author:{{AGENT_B}}`;
 - a self-mention doesn't notify the owner: use the bus.
 
@@ -167,7 +188,7 @@ update (`gh pr update-branch <n>`) keeps the approval. A conflict resolved by ha
 second read.
 
 **One active PR per agent.** At most one PR not yet `second-read-approved`. An approved PR waiting
-only on the owner doesn't block the next step, but keeps its hot files and migration slot.
+only on the owner doesn't block the next step, but keeps all its files and its migration slot.
 
 **Merging.** Only through `scripts/agent-merge.sh <pr>` (settings in `.agent-kit.env`). It locks
 across worktrees, refuses without `second-read-approved` or with any `owner-*` label, refuses
