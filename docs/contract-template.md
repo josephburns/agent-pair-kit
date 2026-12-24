@@ -219,7 +219,11 @@ Each agent runs a **coordinator** (lane state, watching, labels, merges, notices
 | Medium (default) | {{AGENT_A_MEDIUM}} | {{AGENT_B_MEDIUM}} | every standard step, including owner-merge and 👤B steps, and every second read |
 | High (rare) | {{AGENT_A_HIGH}} | {{AGENT_B_HIGH}} | upfront only for 👤A steps or anything the owner flags; otherwise by escalation |
 
-*E.g. Claude: the model at effort low/medium/high; agy: Neon Low/Medium/High.*
+*E.g. agy: Neon Low/Medium/High. Claude: Sonnet low / Opus medium / Opus high, with Sonnet medium for
+applying an agreed review (the kit's `claude-side.md` section 5 has the full split).*
+
+**Name the model and effort for every subagent.** One that is given no model may inherit the
+coordinator's cheaper one. Second reads, conflict resolution and rulings never run on it.
 
 **Escalation.** A medium subagent stops and returns `ESCALATE_HIGH: <reason + findings so far>`
 if it hits: (1) a non-obvious concurrency, locking or transaction invariant across more than one

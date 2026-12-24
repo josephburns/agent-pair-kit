@@ -116,7 +116,7 @@ In ten minutes:
 5. **Start agy** (`docs/agy-side.md`): daemon, then the coordinator client with `--add-dir` for
    the main checkout and the bus dir, `--effort low`, `--settings` from the template. Paste the
    coordinator prompt.
-6. **Start Claude** (`docs/claude-side.md`): session in `<project>-claude`, `/effort low`,
+6. **Start Claude** (`docs/claude-side.md`): session in `<project>-claude`, `/model sonnet`, `/effort low`,
    `/loop` with the loop prompt.
 7. **Trial run.** Make the kit-install PR the first one through the loop: Claude opens it, agy
    second-reads it, Claude merges it with `agent-merge.sh`. Watch Discord show each step.

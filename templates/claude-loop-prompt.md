@@ -1,7 +1,7 @@
 # Claude coordinator: /loop prompt
 
 Start the coordinator in `{{REPO}}-claude` with `/loop` and no interval (dynamic mode: the model
-paces itself, and background commands wake it). Set its effort first with `/effort low`.
+paces itself, and background commands wake it). First set `/model sonnet` and `/effort low`.
 Replace the `{{...}}` placeholders, then paste the block below as the loop prompt.
 
 ```
@@ -41,6 +41,14 @@ After each tick:
 - make sure exactly one `scripts/agent-bus.py watch --me {{AGENT}}` is running in the
   background (run_in_background), and one `bash scripts/gh-watch.sh --me {{AGENT}}`;
 - schedule a wakeup in 30 minutes as the fallback.
+Name the model and the effort on every Agent call. A subagent with no model named runs on mine,
+which is the cheap one:
+- opus, medium: "Implement step X", "Second read of PR N", "Resolve a conflict with the base";
+- opus, high: "Rule on a dispute", any rerun after ESCALATE_HIGH, 👤A steps;
+- sonnet, medium: "Apply a review", including a `Ruling: fix` list;
+- sonnet, low: steps that are only docs, renames or test scaffolding.
+If a sonnet subagent returns ESCALATE_HIGH or its PR comes back with changes requested again, use
+opus for the rest of that PR.
 Never a shell `sleep` loop. Never merge, push to, or touch production outside this contract.
 ```
 

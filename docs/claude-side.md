@@ -40,7 +40,7 @@ Never `pip install` into a shared virtualenv while the other agent may be testin
 ## 3. Starting the coordinator
 
 1. `cd <repo>-claude && claude`
-2. `/effort low` (the coordinator mostly reads labels and starts subagents).
+2. `/model sonnet` and `/effort low` (the coordinator mostly reads labels and starts subagents).
 3. `/loop` with no interval (dynamic mode), and the prompt from
    `templates/claude-loop-prompt.md` with placeholders filled.
 4. Check the first tick: it should list PRs, post a heartbeat, and start both background
@@ -88,6 +88,23 @@ the whole mechanism.
 - Started with the Agent tool, in the background; the coordinator is notified when each ends.
 - **Effort:** medium by default. High only upfront for 👤A steps or when the owner asks, or after
   a medium subagent returns `ESCALATE_HIGH`.
+- **Model:** named on every Agent call, together with the effort. A subagent with no model named
+  normally runs on the coordinator's, so a Sonnet coordinator would silently get Sonnet reviewers.
+
+  | Work | Model | Effort |
+  |---|---|---|
+  | coordinator | Sonnet | low |
+  | docs, renames, test scaffolding | Sonnet | low |
+  | applying an agreed review or a `Ruling: fix` list | Sonnet | medium |
+  | implementation steps, conflict resolution | Opus | medium |
+  | second reads | Opus | medium |
+  | rulings, `ESCALATE_HIGH` reruns, 👤A steps | Opus | high |
+
+  Sonnet goes where the work is already spelled out and something later checks it. Second reads
+  stay on Opus: they are the main quality gate. If Sonnet escalates, or its PR comes back with
+  changes requested again, use Opus for the rest of that PR: an extra round costs more than the
+  cheaper model saved. To move small steps to Sonnet, try about ten and compare review rounds,
+  escalations and cost per merged PR before changing the contract.
 - **Brief:** self-contained; the subagent starts cold. Use `templates/subagent-briefs.md`: what
   to read, what to check, the exact label, comment and bus commands, "never merge, push to the
   base, or touch production", and what to return.

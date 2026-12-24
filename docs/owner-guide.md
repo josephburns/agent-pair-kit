@@ -97,7 +97,7 @@ will alert you after 75 minutes of silence.
 
 **Claude (coordinator session):**
 - Stop: press Esc in the session, or close it.
-- Restart: open Claude Code in `<repo>-claude`, set `/effort low`, start `/loop` with the prompt
+- Restart: open Claude Code in `<repo>-claude`, set `/model sonnet` and `/effort low`, start `/loop` with the prompt
   from `templates/claude-loop-prompt.md`. It rebuilds its state from GitHub.
 
 **agy (coordinator conversation):**
@@ -114,6 +114,8 @@ Optionally `systemctl --user stop agent-bus-relay-<project>` to silence Discord.
 
 - Claude coordinator: `/effort low|medium|high` in its session. Subagent effort is part of each
   brief; tell the coordinator ("use high for step X").
+- Claude models: the coordinator runs on Sonnet and names a model for each subagent; the split is in
+  `docs/claude-side.md` section 5. Tell the coordinator ("use opus for step X") to override it.
 - agy coordinator: launched with `--effort low`; subagent tiers (Neon Medium/High) are chosen by
   the coordinator per the contract; tell it in its conversation.
 - To change the default for the whole project, edit the "Effort and quota" table in the

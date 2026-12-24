@@ -187,6 +187,10 @@ A medium subagent stops and returns `ESCALATE_HIGH: <reason + findings so far>` 
 3. a substantive round-2 review disagreement (this one gets a ruling, section 7);
 4. two failed attempts to isolate a root cause.
 
+Effort and model are separate settings. An agent with a cheaper model can use it for the coordinator
+and for work that is already spelled out and checked later, never for second reads, conflict
+resolution or rulings (`claude-side.md` section 5).
+
 The coordinator starts a fresh high subagent seeded with the findings, so discovery isn't
 repeated, and notes the escalation on the PR and in the bus note, so usage stays visible.
 
