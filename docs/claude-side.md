@@ -73,7 +73,7 @@ What to do when `agent-merge.sh --wait` ends:
 
 | Exit | Means | Do |
 |---|---|---|
-| 0 | merged and deployed; comment and events posted | start the next step |
+| 0 | merged and deployed; comment and events posted | add `post-deploy-check` for a Critical/High step; start the next step |
 | 2 | refused: a decision is needed | fix what it names: failed check, conflict, stale approval, `owner-*` label |
 | 3 | this PR already has a waiter | nothing |
 | 4 | merged, but the deploy run didn't appear or finish | check the deploy by hand, post its result |

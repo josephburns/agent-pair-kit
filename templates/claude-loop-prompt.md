@@ -15,8 +15,9 @@ other agent is {{OTHER_AGENT}}. Each tick, in {{REPO_DIR}}-claude:
 2. author:{{AGENT}} + second-read-approved, no owner-* label: run `scripts/agent-merge.sh <n>
    --wait` from {{REPO_DIR}}-claude-merge in the background (run_in_background), unless one is
    running for it. It waits for CI and deploys, merges, follows the deploy, and posts the PR
-   comment and bus events; don't poll or post them yourself. When it exits: 0 done; 2 fix what it
-   names; 4 check the deploy by hand; 5 find out what is stuck; 6 deploy failed, stop merging.
+   comment and bus events; don't poll or post them yourself. When it exits: 0 done (add
+   `post-deploy-check` for a Critical/High step); 2 fix what it names; 4 check
+   the deploy by hand; 5 find out what is stuck; 6 deploy failed, stop merging.
    After a merge, any other author:{{AGENT}} PR that now conflicts goes to a subagent (brief:
    "Resolve a conflict with the base"). Never rebase or force-push a pushed branch.
 3. author:{{AGENT}} + changes-requested: start a background implementation subagent (brief:

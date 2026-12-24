@@ -41,7 +41,7 @@ Not for exploratory work without an agreed step list, or a repo without tests.
    │ /loop in <repo>-claude    │  │ agy --server in <repo>-agy│
    │ lanes, labels, merges     │  │ lanes, labels, merges     │
    └──────┬──────────────┬─────┘  └──────┬──────────────┬─────┘
-          │ starts       │ gh-watch      │ starts       │ gh event listen
+          │ starts       │ gh-watch      │ starts       │ gh-watch
    ┌──────▼──────┐ ┌─────▼──────┐ ┌──────▼──────┐       │
    │ implement   │ │ second     │ │ implement / │       │
    │ subagent    │ │ read       │ │ second read │       │
@@ -112,10 +112,10 @@ In ten minutes:
 3. **Owner: Discord and relay** (`docs/owner-guide.md` section 1): webhook, config file 0600,
    `systemctl --user enable --now agent-bus-relay-<project>`, `loginctl enable-linger`.
 4. **Worktrees:** `<project>-claude`, `<project>-claude-review`, `<project>-claude-merge`
-   (detached), `<project>-agy`. Per-agent test databases/ports if tests share resources.
+   (detached), and the same three for agy. Per-agent test databases/ports if tests share resources.
 5. **Start agy** (`docs/agy-side.md`): daemon, then the coordinator client with `--add-dir` for
-   the main checkout and the bus dir, `--effort low`, `--settings` from the template. Paste the
-   coordinator prompt.
+   the main checkout, the bus dir and its review and merge worktrees, `--effort low`,
+   `--settings` from the template. Paste the coordinator prompt.
 6. **Start Claude** (`docs/claude-side.md`): session in `<project>-claude`, `/model sonnet`, `/effort low`,
    `/loop` with the loop prompt.
 7. **Trial run.** Make the kit-install PR the first one through the loop: Claude opens it, agy
