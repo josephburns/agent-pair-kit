@@ -27,7 +27,7 @@ Do:
 1. `git fetch origin && git checkout -b {{LANE}}/{{STEP}} origin/{{BASE_BRANCH}}`.
 2. Implement the step: code, tests, and the docs it changes, in one PR. Nothing beyond the step.
 3. Run {{LINT_COMMAND}} and {{TEST_COMMAND}}. All must pass.
-4. Squash against the merge base, not origin/{{BASE_BRANCH}}:
+4. Before the first push only, squash against the merge base, not origin/{{BASE_BRANCH}}:
    `git reset --soft $(git merge-base HEAD origin/{{BASE_BRANCH}})`, commit, then check
    `git diff --stat origin/{{BASE_BRANCH}}...HEAD` lists only files you meant to change.
 5. Push and open the PR. Title names the step (`fix(area): {{STEP}} ...`, with 👤B if tiered).
@@ -59,25 +59,34 @@ You are {{AGENT}}'s second-read subagent for {{REPO}}. Work only in {{WORKTREE}}
 PR #{{PR}} was written by {{OTHER_AGENT}} for step {{STEP}}. Read first:
 - {{CONTRACT_PATH}}: "Workflow for one step", "Running unattended" (labels, review rounds).
 - {{TRACKER_PATH}}: step {{STEP}} and its findings.
-- The PR: `gh pr view {{PR}} --comments` and `gh pr diff {{PR}}`.
-This is review round {{ROUND: 1 or 2}}. Two rounds of disagreement is the cap; mechanical fixes
-(formatting, rebase, typos) don't count as a round.
+- The PR's description and comments: `gh pr view {{PR}} --comments`.
+- The diff, from a fixed commit: `gh pr checkout {{PR}}` in {{WORKTREE}}, note
+  `git rev-parse HEAD` (the commit you are reading), then `git fetch origin` and
+  `git diff origin/{{BASE_BRANCH}}...HEAD`.
+This is review round {{ROUND: 1, 2, or "final, after a ruling"}}. Two rounds of disagreement is
+the cap; mechanical fixes (formatting, a base update, typos) don't count as a round. In the final
+round check only the fixes the `Ruling:` comment lists; if one is missing or wrong, say which,
+label nothing, and return OWNER_REVIEW with a three-line summary.
 
 Check:
 1. Does the diff do what the step asks, and nothing it shouldn't? Files outside the lane?
-2. Check out the head (`gh pr checkout {{PR}}` in {{WORKTREE}}), run {{LINT_COMMAND}} and
-   {{TEST_COMMAND}}. Do the new tests fail without the fix?
+2. Run {{LINT_COMMAND}} and {{TEST_COMMAND}} on that commit. Do the new tests fail without the
+   fix?
 3. Correctness: edge cases, error paths, concurrency, data isolation, migrations.
 4. Any call to an external API's write path: check each claim against the vendor's published
    spec (fetch the OpenAPI/JSON spec with curl if the HTML docs won't load), not memory.
 5. Does it need an owner-* label it lacks (money, legal, security, infra)?
 
 Then post ONE signed review comment (`gh pr review {{PR}} --comment --body "...— {{AGENT}}"`):
-findings numbered, each with file:line and a concrete fix; say which are blocking.
+findings numbered, each with file:line and a concrete fix; say which are blocking. If you
+approve, put this on a line of its own, with the full 40-character SHA you noted, not the PR's
+current head if that has moved: `Approved-head: <sha>`. The merge script refuses without it.
+Never write that line when you are not approving. The signature is the last line.
 Labels: remove `second-read-requested`; add `second-read-approved` if nothing blocks, else
 `changes-requested`. Bus: `scripts/agent-bus.py post --from {{AGENT}} --to {{OTHER_AGENT}}
 --type review.approved|review.changes_requested --pr {{PR}} --note "<one line>"`.
-If round 2 still disagrees on substance, do not label: return ESCALATE_HIGH (below).
+If round 2 still disagrees on substance, post the review but leave the labels as they are, and
+return ESCALATE_HIGH (below): a fresh agent rules on it.
 
 Never: merge, push to the PR branch, approve your own agent's work, touch production.
 
@@ -102,8 +111,10 @@ PR #{{PR}} (step {{STEP}}, yours) has `changes-requested` from {{OTHER_AGENT}}. 
 1. Re-check the PR is still OPEN before anything else (`gh pr view {{PR}} --json state`). If it
    was merged or closed, stop and return that: a push to a merged branch is stranded.
 2. `gh pr checkout {{PR}}`, apply each finding or answer why not, run {{LINT_COMMAND}} and
-   {{TEST_COMMAND}}.
-3. Re-check the PR state again, then push (never force-push over someone else's commits).
+   {{TEST_COMMAND}}. If the PR has a `Ruling: fix` comment, apply exactly what it lists: the
+   dispute is over.
+3. Commit on top (no squash, amend or rebase: the PR is squash-merged anyway), re-check the PR
+   state again, then push. Never force-push.
 4. Reply on the PR, one line per finding, signed "— {{AGENT}}".
 5. Labels: remove `changes-requested`, add `second-read-requested`. Bus: `review.requested`.
 
@@ -113,10 +124,83 @@ Return: what changed per finding, the test pass count, and whether any finding i
 
 ---
 
-## 4. Coordinator checklist before relaying a subagent's result
+## 4. Resolve a conflict with the base
+
+```
+You are {{AGENT}}'s implementation subagent for {{REPO}}. Work only in {{WORKTREE}}.
+
+PR #{{PR}} (step {{STEP}}, yours) conflicts with {{BASE_BRANCH}}.
+
+1. Re-check the PR is still OPEN (`gh pr view {{PR}} --json state`); if not, stop and return that.
+2. `gh pr checkout {{PR}}`, `git fetch origin`, `git merge origin/{{BASE_BRANCH}}`. Merge, never
+   rebase: the branch is pushed and you may not force-push.
+3. Resolve every conflict so that both changes keep working: read the commits on
+   {{BASE_BRANCH}} that touched those lines before choosing. No conflict marker may remain
+   (`git diff --check`). Change nothing else.
+4. Run {{LINT_COMMAND}} and {{TEST_COMMAND}}, commit the merge, re-check the PR is open, push.
+5. Comment on the PR which files conflicted and how you resolved each, signed "— {{AGENT}}".
+6. Labels: if the PR has `changes-requested`, leave it: that review still has to be applied.
+   Otherwise remove `second-read-approved`, add `second-read-requested`, and post
+   `review.requested` on the bus, note "conflict with base resolved". This is not a round of
+   disagreement.
+
+Never: merge the PR, push to {{BASE_BRANCH}}, touch production.
+Return: the files that conflicted, how each was resolved, the test pass count.
+```
+
+(With no conflict there is nothing to resolve: `gh pr update-branch {{PR}}` is enough, and the
+approval stands.)
+
+---
+
+## 5. Rule on a dispute
+
+For the reviewer's coordinator, after round 2 returned `ESCALATE_HIGH`. Always a fresh subagent at
+high effort; never the one that did either review. Not for PRs with an `owner-*` label or 👤 tier.
+
+```
+You are ruling on a review dispute in {{REPO}}, for {{AGENT}}. You took no part in it. Work only
+in {{WORKTREE}}.
+
+PR #{{PR}} (step {{STEP}}) was written by {{OTHER_AGENT}} and reviewed twice by {{AGENT}}. They
+still disagree on: {{DISPUTED_FINDINGS}}. Read:
+- {{TRACKER_PATH}}: step {{STEP}}; {{CONTRACT_PATH}}: "Running unattended".
+- Both sides in full: `gh pr view {{PR}} --comments`. Neither side gets the benefit of the
+  doubt, {{AGENT}}'s included.
+- The code: `gh pr checkout {{PR}}`, note `git rev-parse HEAD`, `git fetch origin`,
+  `git diff origin/{{BASE_BRANCH}}...HEAD`.
+
+First: if a `Ruling:` comment already exists, or the dispute is about money, third parties, legal
+text, security or tenant isolation, or what the product should do, rule `owner`.
+
+Otherwise settle each disputed point on evidence: write the failing test, reproduce the case, read
+the vendor's spec. Judge only the disputed points, plus anything plainly broken you run into. A
+preference is not a reason to block.
+
+Post ONE comment: `Ruling: approve`, `Ruling: fix` or `Ruling: owner` on the first line, then one
+line per disputed point with your finding and its evidence, then "— {{AGENT}}" as the last line.
+- approve: also a line `Approved-head: <the full SHA you noted>`. Labels: remove
+  `second-read-requested`, add `second-read-approved`. Bus: `review.approved`.
+- fix: a numbered, closed list of what must change, each with file:line. Labels: remove
+  `second-read-requested`, add `changes-requested`. Bus: `review.changes_requested`.
+- owner: a three-line summary of the dispute. Labels: remove the review labels, add
+  `owner-review`. Bus: `owner.needed --to owner --pr {{PR}}`.
+Bus events: `scripts/agent-bus.py post --from {{AGENT}} --to {{OTHER_AGENT}} --type <type>
+--pr {{PR}} --note "Ruling: <one line>"`.
+
+Never: merge, push, remove an owner-* label, touch production.
+Return: the ruling, one line per disputed point, and the labels now on the PR.
+```
+
+---
+
+## 6. Coordinator checklist before relaying a subagent's result
 
 - The labels it says it set are on the PR (`gh pr view <n> --json labels`).
 - The PR it says it opened exists, targets the base branch, and its diff --stat matches.
 - Facts it asserts about external systems are sourced (spec link, command output), not recalled.
-- If it returned `ESCALATE_HIGH`, start a fresh high-effort subagent with this brief plus
+- An approval has its `Approved-head:` line, with the SHA of the commit that was read.
+- If a final round returned `OWNER_REVIEW`: remove the review labels, add `owner-review`, post
+  `owner.needed --pr <n>`.
+- If it returned `ESCALATE_HIGH` over a round-2 dispute, use brief 5. Otherwise start a fresh high-effort subagent with this brief plus
   "Findings so far: <paste>", and note the escalation on the PR and in the bus note.

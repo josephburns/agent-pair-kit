@@ -28,7 +28,7 @@ Not for exploratory work without an agreed step list, or a repo without tests.
                       ┌───────┴────────┐                  │
                       │ relay          │ systemd user unit; reads the bus,
                       │ agent-bus.py   │ posts work events, pings on owner.needed
-                      │ relay          │ and deploy.failed, alerts on 75 min silence
+                      │ relay          │ and deploy.failed, alerts on silence or no progress
                       └───────▲────────┘
                               │ tails
           ┌───────────────────┴───────────────────┐
@@ -61,9 +61,11 @@ In ten minutes:
   `changes-requested`, `second-read-approved`, `owner-review`, `owner-merge`,
   `post-deploy-check`, `author:<agent>`). Either agent can restart and carry on from them.
 - **Lanes own files**, so two open PRs never edit the same file. Hot files take turns.
-- **Each agent second-reads the other's PRs.** Two review rounds, then the owner decides.
-- **Merges go through one script** (`agent-merge.sh`) that refuses unless approved, green, no
-  `owner-*` label, and no deploy running. One merge per deploy window.
+- **Each agent second-reads the other's PRs.** Two review rounds, then a
+  fresh high-effort agent rules on technical disputes; the owner decides the rest.
+- **Merges go through one script** (`agent-merge.sh`) that refuses unless this exact
+  commit was approved, green, no `owner-*` label, and no deploy running. One merge per deploy
+  window. With `--wait` it does the waiting, so the coordinator doesn't.
 - **The bus is a doorbell.** Agents announce each GitHub action on a local file both watch, so
   the other wakes in seconds. A relay copies it to Discord for the owner.
 - **The owner is in the loop by label and by tier:** 🔑 gates (secrets, infra applies,
@@ -89,7 +91,7 @@ In ten minutes:
 | `templates/agy-settings.json` | agy permission file: allow / deny / ask |
 | `templates/claude-loop-prompt.md` | Claude coordinator `/loop` prompt |
 | `templates/agy-coordinator-prompt.md` | agy coordinator first prompt |
-| `templates/subagent-briefs.md` | implement step X, second read of PR N, apply a review |
+| `templates/subagent-briefs.md` | implement step X, second read of PR N, apply a review, resolve a conflict, rule on a dispute |
 | `templates/github-labels.sh` | creates the label set (idempotent, dry run by default) |
 | `install.sh` | installs scripts, config, labels and relay unit into a repo (dry run by default) |
 | `tests/` | pytest suites for the three scripts |
@@ -122,7 +124,7 @@ In ten minutes:
 ## Requirements
 
 Linux with systemd user services (for the relay), Python 3.11+, `gh` (authenticated), `jq`,
-`flock` (util-linux), git. Optional: `inotifywait` (inotify-tools) for instant wakeups; without
+`flock` (util-linux), git 2.38+. Optional: `inotifywait` (inotify-tools) for instant wakeups; without
 it the bus polls every 2 seconds.
 
 ## Running the tests
@@ -183,7 +185,10 @@ choices, as an example of filling the template:
    edit. It also assumes one deploy workflow per base branch.
 10. **The heartbeat fix** (watchers never wake for a heartbeat) from the original's latest change
     is included; the agents should post heartbeats `--to all` as before.
-11. **No CI for the kit itself.** There is no remote yet; tests run locally.
+11. **Upgrading a project that already runs the kit.** Rerun `install.sh --force --apply`, bring its
+    contract and prompts up to date, then restart the relay and both coordinators. PRs approved
+    earlier have no `Approved-head:` line, so they need a fresh second read.
+12. **No CI for the kit itself.** There is no remote yet; tests run locally.
 
 ## License
 

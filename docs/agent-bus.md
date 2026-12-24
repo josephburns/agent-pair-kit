@@ -50,6 +50,7 @@ in the file named by `AGENT_KIT_CONFIG`. The file is parsed, never executed. `~`
 | `AGENT_BUS_DISCORD` | `~/.config/agent-bus/discord.json` | relay secret config, mode 0600 |
 | `AGENT_BUS_REPO` | none | `owner/name`, for PR links in Discord (or `"repo"` in the Discord config) |
 | `AGENT_BUS_LIVENESS_MINUTES` | `75` | silence before the relay alerts the owner |
+| `AGENT_BUS_STALL_MINUTES` | `90` | how long a PR or step may sit with an agent with no event about it before the relay alerts the owner; `0` turns it off |
 
 ## 3. Event shape
 
@@ -83,7 +84,8 @@ in the file named by `AGENT_KIT_CONFIG`. The file is parsed, never executed. `~`
 | `deploy.succeeded` / `deploy.failed` | the PR's author | deploy finished, result on the PR |
 | `owner.needed` | either, or the relay | anything on the stop-and-notify list |
 | `agent.paused` / `agent.resumed` | either | stopping on purpose (quota, owner request) and coming back. Any later non-pause event also counts as resumed |
-| `claim` / `release` | either | taking or releasing a step or hot file before a PR exists |
+| `step.started` | implementer | a step's implementation begins (needs `--step`) |
+| `claim` / `release` | either | taking or releasing a step or hot file before a PR exists. `release --pr N` also says a PR was closed without merging |
 | `question` / `ack` | either | a direct question and its answer (`reply_to`) |
 | `heartbeat` | either | each loop tick, with a short note; never wakes a watcher, never reaches Discord |
 | `post_deploy.checked` | second reader | read-only production re-check posted, label removed |
@@ -103,6 +105,20 @@ in the file named by `AGENT_KIT_CONFIG`. The file is parsed, never executed. `~`
 6. **Liveness is the relay's job.** If an agent has posted nothing for the liveness window and
    isn't paused, the relay posts `owner.needed` once per gap. A pause past its `until` with no
    resume starts counting from `until`.
+7. **So is stalled work.** Liveness can't see a coordinator that ticks but gets nothing done. The
+   relay reads from the bus whose hands each item is in:
+
+   | Last event about it | In the hands of |
+   |---|---|
+   | `step.started`, `pr.opened` | the sender |
+   | `review.requested` | the reviewer |
+   | `review.changes_requested`, `review.approved` | the author |
+   | `owner.needed` with its `--pr` or `--step` | the owner: not counted |
+   | `pr.merged`, `release` | nobody: done |
+
+   After the stall window with no newer event about the item, it posts `owner.needed` once for it.
+   The next event about the item re-arms it. Time the holder is paused doesn't count. It can't see
+   an agent that never starts its next step, or that ignores what the owner did on GitHub.
 
 ## 5. The Discord relay
 

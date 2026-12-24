@@ -67,12 +67,13 @@ lives only in a session is lost when the session compacts or restarts.
    `second-read-requested`, and `owner-review`/`owner-merge` where they apply. Post `pr.opened`
    and `review.requested` on the bus.
 5. **Second read** by the other agent: the diff against the tracker step, the tests run, one
-   signed review, a label.
-6. **Apply the review.** Re-check the PR is still open, push fixes, reply per finding, swap
-   `changes-requested` for `second-read-requested`.
-7. **Merge** through the merge script once approved, CI green, and the previous deploy green.
-   `owner-*` PRs wait for the owner.
-8. **Watch the deploy.** Post the result on the PR and the bus. For a Critical/High step, add
+   signed review, a label. An approval names the commit that was read (`Approved-head:`, section 8).
+6. **Apply the review.** Re-check the PR is still open, push fixes as new commits, reply per
+   finding, swap `changes-requested` for `second-read-requested`.
+7. **Merge** with `agent-merge.sh <pr> --wait` in the background as soon as the PR is approved. It
+   waits for CI and the previous deploy itself. `owner-*` PRs wait for the owner.
+8. **Watch the deploy.** `--wait` does it, and posts the result on the PR and the bus. For a
+   Critical/High step, add
    `post-deploy-check`; the second reader re-runs the original reproduction against production,
    read-only, then removes the label.
 9. **Status.** The step's status goes into the day's status PR.
@@ -88,7 +89,7 @@ reviews can't approve (every review shows as "commented"); the labels carry the 
 | `second-read-requested` | author, on opening and after pushing review fixes | reviewer, when adding either label below | the other agent's turn |
 | `changes-requested` | reviewer | author, when pushing fixes | the author's turn |
 | `second-read-approved` | reviewer | author, if a later push changes logic (then re-request) | ready to merge if nothing else blocks |
-| `owner-review` | author, for 👤A/👤B; either agent at the round cap | owner | the owner's turn to read |
+| `owner-review` | author, for 👤A/👤B; the reviewer's side when a dispute is the owner's to settle (section 7) | owner | the owner's turn to read |
 | `owner-merge` | author, for 👤A/👤B and money PRs | owner, by merging or saying "merge it" | only the owner merges |
 | `post-deploy-check` | author, after merging a Critical/High step once deploy is green | second reader, after the read-only production re-check | verification owed |
 
@@ -96,16 +97,18 @@ Transitions:
 
 ```
 open ──► second-read-requested ──► changes-requested ──► second-read-requested ──► ...
-                     │                                              (max 2 rounds)
+                     │                                 (max 2 rounds, then one ruling)
                      ▼
             second-read-approved ──(owner-* label?)──► owner merges / "merge it"
                      │ no
                      ▼
-            agent-merge.sh ──► deploy ──► (Critical/High) post-deploy-check ──► done
+            agent-merge.sh --wait ──► deploy ──► (Critical/High) post-deploy-check ──► done
 ```
 
-- A clean rebase with no conflict resolution keeps `second-read-approved`. A rebase that resolves
-  conflicts in logic re-requests the second read.
+- **Update a pushed branch by merging the base into it, never by rebasing.** A rebase needs a
+  force-push, which the agents may not do; the squash merge drops the extra commit anyway.
+- A clean update (`gh pr update-branch <n>`) keeps `second-read-approved`; the merge script
+  proves it was clean. Any conflict resolved by hand re-requests the second read.
 - Any `owner-*` label stops every agent merge, whatever else is on the PR.
 
 ## 6. One active PR per agent
@@ -116,10 +119,26 @@ migration slot until it merges. One open migration PR per app/module.
 
 ## 7. Review rounds
 
-At most two rounds of substantive disagreement per PR. Mechanical fixes (formatting, rebase, a
-typo) don't count. At the cap, the agent that hits it removes the review labels, adds
-`owner-review`, and posts a three-line summary of the disagreement. A substantive round-2
-disagreement is also an escalation trigger (section 10) before the cap.
+At most two rounds of substantive disagreement per PR. Mechanical fixes (formatting, a base
+update, a typo) don't count.
+
+**Then one ruling.** If round 2 still disagrees on substance, the second reader posts its findings,
+leaves the labels alone and returns `ESCALATE_HIGH`. Its coordinator starts a fresh **ruling
+subagent** at high effort, which took no part in either round (brief: "Rule on a dispute"). It
+reads both sides, checks the disputed points itself, and posts one signed `Ruling:` comment:
+
+| Ruling | Then |
+|---|---|
+| `approve` | it adds `Approved-head:` and `second-read-approved`; the author merges |
+| `fix` | it lists the required fixes and sets `changes-requested`; the author applies exactly those; the next read checks only those |
+| `owner` | it removes the review labels, adds `owner-review`, and summarises the dispute in three lines |
+
+- **Straight to the owner, no ruling:** a PR with an `owner-*` label or an 👤 tier, and any dispute
+  about money, third parties, legal text, security or tenant isolation, or what the product
+  should do. A ruling settles technical disputes only, and never removes an `owner-*` label.
+- **One ruling per PR.** If the read after a `fix` ruling still finds a listed fix missing or wrong,
+  the PR goes to the owner.
+- The ruling comes from the reviewer's side, so the author's agent never approves its own PR.
 
 ## 8. Merge gate
 
@@ -128,10 +147,19 @@ Only through `scripts/agent-merge.sh <pr>`. It:
 - refuses unless the PR is open, not a draft, targets the base branch, is mergeable, carries
   `second-read-approved`, and carries none of `second-read-requested`, `changes-requested` or any
   `owner-*` label;
+- refuses unless the newest `Approved-head: <full sha>` line signed by an agent other than the
+  author names the PR's head. A label survives a later push; this doesn't. The one exception is a
+  head that is exactly the approved commit plus a clean merge of the base branch;
 - refuses unless the PR's checks exist and all passed or were skipped (fail closed);
 - refuses while a deploy run is queued or running, or if the last one failed;
 - squash-merges pinned to the head SHA it checked, deletes the remote branch, and holds the lock
   until the merge's deploy run appears.
+
+**`--wait`** is how a coordinator runs it, as a background command. It waits out what passes by
+itself (checks running, a deploy in progress, another merge, GitHub unreachable), merges, follows
+the deploy, comments on the PR, and posts `pr.merged` and `deploy.succeeded`/`deploy.failed`. It
+exits at once on anything that needs a decision: a failed check, a conflict, a stale approval, an
+`owner-*` label. The coordinator spends no turns in between.
 
 So two agents can't merge into one deploy window. "Merge it" from the owner means merge now.
 
@@ -140,7 +168,8 @@ So two agents can't merge into one deploy window. "Merge it" from the owner mean
 - Merge one at a time. Deploy workflows usually cancel older queued runs (`concurrency`), so a
   second merge during a deploy can leave the base branch ahead of production. A docs-only merge
   waits too, if path filters skip its deploy: it can still evict a pending one.
-- After each merge, the author posts one line on the PR: step, deploy result. And the bus event.
+- After each merge, one line on the PR gives the deploy result, and the bus event follows. `--wait`
+  posts both; after an owner's merge the author does.
 - A failed deploy, or red CI on the base branch, stops all merging and notifies the owner.
 - "Live" means a successful deploy run exists for that commit, not that the PR says merged.
 
@@ -155,7 +184,7 @@ So two agents can't merge into one deploy window. "Merge it" from the owner mean
 A medium subagent stops and returns `ESCALATE_HIGH: <reason + findings so far>` if it hits:
 1. a non-obvious concurrency, locking or transaction invariant across more than one writer;
 2. a security or isolation design ambiguity spanning more than one module;
-3. a substantive round-2 review disagreement, before the two-round cap;
+3. a substantive round-2 review disagreement (this one gets a ruling, section 7);
 4. two failed attempts to isolate a root cause.
 
 The coordinator starts a fresh high subagent seeded with the findings, so discovery isn't
@@ -174,7 +203,7 @@ Stop acting on the PR and notify the owner when:
 - a PR is approved with CI green but carries `owner-review` or `owner-merge`;
 - a deploy fails, or CI on the base branch is red;
 - an unrelated CI failure on a PR survives one retry;
-- the two-round cap is hit;
+- a dispute is the owner's to settle, or outlives its ruling (section 7);
 - an agent's quota is low (the contract sets thresholds). Before stopping: commit, push the
   branch, comment on the PR where the step stands, post `agent.paused` with an `until`.
 
@@ -217,6 +246,10 @@ the relay copies to Discord with an @mention, plus a PR comment and label as the
   before acting: GitHub is the record; the bus is a doorbell.
 - **Liveness:** each coordinator posts a `heartbeat` each tick. The relay alerts the owner if an
   agent posts nothing for 75 minutes without an `agent.paused`.
+- **Progress:** heartbeats prove an agent is alive, not that work moves. The relay also alerts when
+  a PR or a started step sits in an agent's hands for 90 minutes with no event about it. So post
+  `step.started` when a step's implementation begins, `owner.needed --pr <n>` when a PR becomes the
+  owner's turn, and `release --pr <n>` when a PR is closed without merging.
 
 ## 15. Lessons learned, as rules
 
@@ -230,7 +263,7 @@ the relay copies to Discord with an @mention, plus a PR comment and label as the
    before pushing. Squashing against a moved base silently reverts other people's work.
 4. **One active unapproved PR per agent.** More, and reviews queue up and rebases multiply.
 5. **Hot files take turns.** Only one open PR may edit a hot file. Claim it before the PR exists.
-6. **Two review rounds, then the owner.** Mechanical fixes don't count.
+6. **Two review rounds, then one ruling, then the owner.** Mechanical fixes don't count.
 7. **Merge one at a time and post deploy results.** Deploy concurrency cancels older queued runs.
 8. **Verify work reached the base branch by finding the artefact there** (`git log -S`,
    `git branch --contains`), and verify it's live by finding a successful deploy run.
@@ -254,3 +287,7 @@ the relay copies to Discord with an @mention, plus a PR comment and label as the
     nothing and a second PR is a step that gets forgotten.
 18. **Fixed worktrees per role** (implement, review, merge) cap concurrency at one of each and
     keep a merge or checkout from disturbing an edit in progress.
+19. **An approval is for a commit, not a PR.** A label says someone approved something once. The
+    reviewer names the SHA it read, and the merge script checks it.
+20. **Waiting is a script's job.** A coordinator that wakes to find CI still running has spent a
+    turn on nothing.
