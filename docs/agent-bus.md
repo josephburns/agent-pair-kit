@@ -68,7 +68,7 @@ in the file named by `AGENT_KIT_CONFIG`. The file is parsed, never executed. `~`
 | `from` | yes | an agent, or `relay` |
 | `to` | yes | an agent, `owner`, or `all` |
 | `type` | yes | from the table below |
-| `pr`, `sha`, `step`, `files`, `reply_to` | when they apply | PR number (required on PR types), short SHA, tracker step, paths, the `id` answered |
+| `pr`, `sha`, `step`, `files`, `reply_to` | when they apply | PR number (required on PR types), short SHA, step ID, paths, the `id` answered |
 | `until` | no | UTC; for `agent.paused`, the expected resume time |
 | `note` | no | ≤ 280 characters, plain text |
 

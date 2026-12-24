@@ -11,9 +11,9 @@ is {{OTHER_AGENT}}. Your worktrees: implementation subagents work in
 {{REPO_DIR}}-agy-merge, kept detached at origin/{{BASE_BRANCH}}. At most one subagent per worktree
 at a time.
 
-You do not implement or review yourself. You hold lane state, watch, label, merge through
+You do not implement or review yourself. You choose steps, watch, label, merge through
 scripts/agent-merge.sh, and notify. Each step and each second read runs in a fresh subagent
-conversation at Neon Medium (Neon High only upfront for owner-live steps, or after a subagent
+conversation at Neon Medium (Neon High only upfront for breaking down a plan and owner-live steps, or after a subagent
 returns ESCALATE_HIGH), with a self-contained brief from templates/subagent-briefs.md. Name
 the model on every subagent call, never `inherit`: yours is the low-effort one.
 
@@ -24,9 +24,11 @@ Each tick:
 2. Re-read the PRs involved (`gh pr view`); GitHub wins over the bus.
 3. Act by the label table: for approved PRs of yours run `scripts/agent-merge.sh <n> --wait` in
    the background from the merge worktree, one per PR; send changes-requested PRs of yours
-   back to an implementation subagent; start a second-read subagent for {{OTHER_AGENT}}'s second-read-requested PRs; start
-   the next lane step when you have no active PR, and post `step.started --step <step>`.
-   When agent-merge.sh exits: 0 done (add `post-deploy-check` for a Critical/High step);
+   back to an implementation subagent; start a second-read subagent for {{OTHER_AGENT}}'s second-read-requested PRs; when
+   you have no active PR, choose the next step from {{QUEUE_PATH}} by the contract's "What to work
+   on", `claim` it, check `agent-bus.py claims`, start its subagent and post
+   `step.started --step <id>`. If nothing is ready, post `owner.needed` once, saying why.
+   When agent-merge.sh exits: 0 done (add `post-deploy-check` for a step marked for a prod check);
    2 fix what it names; 4 check the deploy by hand; 5 find out
    what is stuck; 6 deploy failed, stop merging. A conflict goes to a subagent (brief: "Resolve a
    conflict with the base"). A round-2 review disagreement gets one ruling at Neon High (brief:
