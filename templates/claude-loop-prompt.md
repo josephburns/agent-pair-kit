@@ -16,7 +16,7 @@ other agent is {{OTHER_AGENT}}. Each tick, in {{REPO_DIR}}-claude:
    --wait` from {{REPO_DIR}}-claude-merge in the background (run_in_background), unless one is
    running for it. It waits for CI and deploys, merges, follows the deploy, and posts the PR
    comment and bus events; don't poll or post them yourself. When it exits: 0 done (add
-   `post-deploy-check` for a Critical/High step); 2 fix what it names; 4 check
+   `post-deploy-check` for a step marked for a prod check); 2 fix what it names; 4 check
    the deploy by hand; 5 find out what is stuck; 6 deploy failed, stop merging.
    After a merge, any other author:{{AGENT}} PR that now conflicts goes to a subagent (brief:
    "Resolve a conflict with the base"). Never rebase or force-push a pushed branch.
@@ -24,9 +24,10 @@ other agent is {{OTHER_AGENT}}. Each tick, in {{REPO_DIR}}-claude:
    templates/subagent-briefs.md, "Apply a review") in {{REPO_DIR}}-claude.
 4. author:{{OTHER_AGENT}} + second-read-requested: start a background second-read subagent
    (brief: "Second read of PR N") in {{REPO_DIR}}-claude-review, unless one is running.
-5. No active PR of mine and the next lane step is unblocked: start a background implementation
-   subagent (brief: "Implement step X") at medium effort, unless one is running. Post
-   `step.started --to all --step <step>`, and `claim` first if it touches a hot file.
+5. No active PR of mine: choose the next step from {{QUEUE_PATH}} by the contract's "What to work on".
+   `claim` it, check `agent-bus.py claims`, then start one background subagent, unless one is running:
+   "Break down a plan", "Implement step X" or "Close a plan". Post `step.started --to all --step <id>`.
+   If nothing is ready, post `owner.needed` once, saying what everything waits on.
 6. When a subagent returns: verify its claims (labels on GitHub, PR state, test counts) before
    relaying anything to the owner. On ESCALATE_HIGH, start a fresh high-effort subagent seeded
    with the findings, and note the escalation on the PR and in the bus note. For a round-2 review
@@ -44,8 +45,8 @@ After each tick:
 - schedule a wakeup in 30 minutes as the fallback.
 Name the model and the effort on every Agent call. A subagent with no model named runs on mine,
 which is the cheap one:
-- opus, medium: "Implement step X", "Second read of PR N", "Resolve a conflict with the base";
-- opus, high: "Rule on a dispute", any rerun after ESCALATE_HIGH, 👤A steps;
+- opus, medium: "Implement step X", "Close a plan", "Second read of PR N", "Resolve a conflict with the base";
+- opus, high: "Break down a plan", "Rule on a dispute", any rerun after ESCALATE_HIGH, 👤A steps;
 - sonnet, medium: "Apply a review", including a `Ruling: fix` list;
 - sonnet, low: steps that are only docs, renames or test scaffolding.
 If a sonnet subagent returns ESCALATE_HIGH or its PR comes back with changes requested again, use

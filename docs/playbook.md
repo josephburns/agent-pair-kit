@@ -9,12 +9,12 @@ It was worked out over a few hundred PRs on a production web app with one owner 
 
 ## 1. When it fits
 
-- A body of work big enough to split: a review's findings, a migration, a backlog. Tens of PRs,
-  not three.
+- A steady flow of work: outcomes to build one after another, or a large one such as a migration. For
+  three PRs in total, the setup isn't worth it.
 - A repo where every change goes through a PR and CI, ideally with a deploy on merge.
 - An owner who wants to stay in charge of risky changes but not pass messages between agents.
 
-It does not fit exploratory work with no agreed list of steps, or a repo without tests: the
+It does not fit exploratory work with no clear outcome, or a repo without tests: the
 second read leans on running them.
 
 ## 2. Roles
@@ -22,41 +22,39 @@ second read leans on running them.
 | Role | Who | Does | Never does |
 |---|---|---|---|
 | **Owner** | the human | decides open questions; reviews and merges `owner-*` PRs; performs 🔑 steps (secrets, infra applies, live third-party config, production writes); joins 👤A sittings | pass messages between agents |
-| **Coordinator** (one per agent) | a long-lived agent session | holds lane state; watches the bus and GitHub; sets labels; merges through the merge script; starts subagents; verifies their claims; notifies the owner | write the code itself (beyond trivial label or doc fixes) |
+| **Coordinator** (one per agent) | a long-lived agent session | chooses steps; watches the bus and GitHub; sets labels; merges through the merge script; starts subagents; verifies their claims; notifies the owner | write the code itself (beyond trivial label or doc fixes) |
 | **Implementation subagent** | a fresh agent per step | implements one step in its own worktree, opens the PR, sets labels, posts bus events | merge, touch production, read secrets |
 | **Second-read subagent** | a fresh agent per review | reviews the other agent's PR, runs its tests, posts one signed review, sets labels | merge, push to the PR branch |
 
 Each agent is the other's reviewer. Nothing merges on one agent's word.
 
-## 3. Planning artifacts
+## 3. Planning
 
-Write these into the repo before the agents start (for example `docs/plans/active/`). A plan that
-lives only in a session is lost when the session compacts or restarts.
+The owner plans outcomes; the agents plan the work. `planning.md` is the owner's side of this. What is
+written down, always in the repo, because a plan that lives only in a session is lost with it:
 
-1. **Tracker.** The list of findings or work items, each with an ID, a severity, and the
-   **steps** that close it. A step is one PR. Each step names its "Needs" (steps that must be on
-   the base branch first). The tracker is the record of what is done.
-2. **Contract.** The project's copy of `contract-template.md`: ground rules, lanes, hot files,
-   owner tiers, labels, merge gate, stop list, effort tiers. It says *who* and *how*.
-3. **Lanes.** A lane owns a set of files (paths or globs) and a list of steps. One agent works one
-   lane at a time, so two open PRs never edit the same file. A step that crosses lanes is done by
-   the lane that owns most of it; it takes the other lane's file only while that lane has no open
-   PR on it. Balance work per agent, not per lane: an agent's lanes run one after another, so its
-   total is its critical path.
-4. **Hot files.** Files many steps touch (settings, shared fixtures, the deploy workflow, central
-   service modules, translation catalogues, top-level docs). Only one open PR at a time may edit
-   a hot file, across all lanes. Check `gh pr list` and `agent-bus.py claims` before starting a
-   step that touches one; post a `claim` on the bus if the PR isn't open yet.
-5. **Waves.** Priorities, not barriers. Wave 0 is prerequisites (worktrees, labels, merge script,
-   the bus, the owner's first decisions). Then live bugs and safety nets; then blockers for the
-   next milestone; then work by trigger; then closing passes. An agent that finishes its lanes in
-   one wave moves on to its next wave.
-6. **Owner sittings.** The 🔑 items, batched so one sitting with the owner unblocks several steps.
+| File | Says | Written by |
+|---|---|---|
+| **plan** | the outcome, why, "done when", limits | the owner, or an agent for them |
+| **queue** | which plans are approved, in what order; small jobs | the owner, through an agent |
+| **steps file**, next to the plan | the steps, their Needs, files, owner tier and prod check | agents, approved by the owner |
+| **contract** | how the agents work: rules, hot files, what needs the owner | agreed once per project |
+
+**Why no lanes by default.** Two agents need to avoid editing the same file, and both need to know what
+comes next. For most plans a steps file gives both: each step lists its files and its Needs, and an agent
+takes the first one that is ready and free. Dividing files into lanes up front is worth its cost only for
+a very large plan (about 40 steps or more), where picking one at a time makes the agents block each other.
+
+**A good step** is one PR and one logical change that can be reviewed in one sitting, leaves the base
+branch working, and names its files. Prefer steps that touch different files, so both agents can build at
+once. Put the riskiest unknown first: a probe that can sink the plan should be step 1, not step 9.
+
+**What needs the owner** is decided by area, in the contract, not step by step. The breakdown applies it.
 
 ## 4. Workflow for one step
 
 1. **Branch** fresh in the subagent's worktree: `git fetch origin && git checkout -b
-   <lane>/<step> origin/<base>`. Check open PRs and claims for the step's hot files.
+   <plan id>/<step id> origin/<base>`. Check open PRs and claims for the step's hot files.
 2. **Implement.** Code, its test, and the docs it changes, in one PR. Lint and tests pass locally.
    A 👤A step starts with the owner agreeing the approach, and the owner sees the diff before the
    PR opens.
@@ -66,17 +64,15 @@ lives only in a session is lost when the session compacts or restarts.
    findings and how it was tested, and ends with the agent's signature. Labels: `author:<agent>`,
    `second-read-requested`, and `owner-review`/`owner-merge` where they apply. Post `pr.opened`
    and `review.requested` on the bus.
-5. **Second read** by the other agent: the diff against the tracker step, the tests run, one
+5. **Second read** by the other agent: the diff against the steps file, the tests run, one
    signed review, a label. An approval names the commit that was read (`Approved-head:`, section 8).
 6. **Apply the review.** Re-check the PR is still open, push fixes as new commits, reply per
    finding, swap `changes-requested` for `second-read-requested`.
 7. **Merge** with `agent-merge.sh <pr> --wait` in the background as soon as the PR is approved. It
    waits for CI and the previous deploy itself. `owner-*` PRs wait for the owner.
 8. **Watch the deploy.** `--wait` does it, and posts the result on the PR and the bus. For a
-   Critical/High step, add
-   `post-deploy-check`; the second reader re-runs the original reproduction against production,
-   read-only, then removes the label.
-9. **Status.** The step's status goes into the day's status PR.
+   step marked for a prod check, add `post-deploy-check`; the second reader does the check the steps
+   file describes, read-only, then removes the label.
 
 ## 5. Labels: the state machine
 
@@ -91,7 +87,7 @@ reviews can't approve (every review shows as "commented"); the labels carry the 
 | `second-read-approved` | reviewer | author, if a later push changes logic (then re-request) | ready to merge if nothing else blocks |
 | `owner-review` | author, for 👤A/👤B; the reviewer's side when a dispute is the owner's to settle (section 7) | owner | the owner's turn to read |
 | `owner-merge` | author, for 👤A/👤B and money PRs | owner, by merging or saying "merge it" | only the owner merges |
-| `post-deploy-check` | author, after merging a Critical/High step once deploy is green | second reader, after the read-only production re-check | verification owed |
+| `post-deploy-check` | author, after merging a step marked for a prod check, once deploy is green | second reader, after the read-only production re-check | verification owed |
 
 Transitions:
 
@@ -102,7 +98,7 @@ open ──► second-read-requested ──► changes-requested ──► secon
             second-read-approved ──(owner-* label?)──► owner merges / "merge it"
                      │ no
                      ▼
-            agent-merge.sh --wait ──► deploy ──► (Critical/High) post-deploy-check ──► done
+            agent-merge.sh --wait ──► deploy ──► (prod check) post-deploy-check ──► done
 ```
 
 - **Update a pushed branch by merging the base into it, never by rebasing.** A rebase needs a
@@ -194,11 +190,11 @@ resolution or rulings (`claude-side.md` section 5).
 The coordinator starts a fresh high subagent seeded with the findings, so discovery isn't
 repeated, and notes the escalation on the PR and in the bus note, so usage stays visible.
 
-## 11. Daily status PR
+## 11. Status
 
-Feature PRs don't edit the tracker, so it never conflicts. One agent (named in the contract)
-writes the tracker statuses in one small docs PR per day with merges, none on a day without. A
-Critical/High step is marked re-checked only after its `post-deploy-check` label is removed.
+Nobody writes statuses. A step's branch carries its ID, so what is done is what has merged, and what is
+under way is the open PRs and claims. Only the owner's own 🔑 steps are ticked by hand, in the steps file.
+Asked "where are we on X?", an agent answers from those.
 
 ## 12. Stop and notify the owner
 
@@ -227,7 +223,7 @@ the relay copies to Discord with an @mention, plus a PR comment and label as the
   the approach and what it touches before writing code, the owner agrees, it checks in at each
   open decision, and shows the diff before the PR opens. The PR merges only with both the
   owner's and the other agent's approval. One 👤A step at a time, when the owner is at the
-  keyboard; the agent's other lanes keep moving.
+  keyboard; other steps keep moving.
 - **👤B: async review.** The agent implements alone; the owner reads the diff when they can. It
   merges only with both approvals. Security code, infra the owner applies, CI changes touching
   secrets or the rollback path.

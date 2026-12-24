@@ -6,7 +6,7 @@ briefs work for Claude (Agent tool, background) and for agy (a fresh subagent co
 
 Common placeholders: `{{AGENT}}` (the coordinator's agent name, e.g. `claude`), `{{OTHER_AGENT}}`,
 `{{REPO_DIR}}`, `{{WORKTREE}}` (the subagent's fixed worktree), `{{CONTRACT_PATH}}`,
-`{{TRACKER_PATH}}`, `{{BASE_BRANCH}}`, `{{TEST_COMMAND}}`, `{{LINT_COMMAND}}`.
+`{{PLAN_PATH}}`, `{{STEPS_PATH}}`, `{{QUEUE_PATH}}`, `{{PLANS_DIR}}`, `{{BASE_BRANCH}}`, `{{TEST_COMMAND}}`, `{{LINT_COMMAND}}`.
 
 ---
 
@@ -17,28 +17,31 @@ You are {{AGENT}}'s implementation subagent for {{REPO}}. Work only in {{WORKTRE
 
 Read first:
 - {{CONTRACT_PATH}}: "Ground rules", "Workflow for one step" and "Running unattended".
-- {{TRACKER_PATH}}: step {{STEP}} and the findings it names ({{FINDING_IDS}}).
+- {{PLAN_PATH}}: the outcome this serves, its limits and "done when".
+- {{STEPS_PATH}}: step {{STEP}}. (A small job has neither: its line in {{QUEUE_PATH}} is the brief.)
 - AGENTS.md (or CLAUDE.md) in the repo, and any file the step names.
 
-The step: {{STEP}}: {{ONE_LINE_SUMMARY}}. Lane: {{LANE}}. Tier: {{TIER: none / 👤B}}.
-Hot files this step may touch: {{HOT_FILES_TOUCHED}}. I have checked no open PR edits them.
+The step: {{STEP}}: {{ONE_LINE_SUMMARY}}. Tier: {{TIER: none / 👤B}}.
+Its files: {{FILES}}. I have claimed them and checked that no open PR edits them.
 
 Do:
-1. `git fetch origin && git checkout -b {{LANE}}/{{STEP}} origin/{{BASE_BRANCH}}`.
+1. `git fetch origin && git checkout -b {{PLAN_ID}}/{{STEP}} origin/{{BASE_BRANCH}}`.
 2. Implement the step: code, tests, and the docs it changes, in one PR. Nothing beyond the step.
 3. Run {{LINT_COMMAND}} and {{TEST_COMMAND}}. All must pass.
 4. Before the first push only, squash against the merge base, not origin/{{BASE_BRANCH}}:
    `git reset --soft $(git merge-base HEAD origin/{{BASE_BRANCH}})`, commit, then check
    `git diff --stat origin/{{BASE_BRANCH}}...HEAD` lists only files you meant to change.
 5. Push and open the PR. Title names the step (`fix(area): {{STEP}} ...`, with 👤B if tiered).
-   Body: the finding IDs, what changed, how it was tested, and "— {{AGENT}}" at the end.
+   Body: what changed, how it was tested, and "— {{AGENT}}" at the end.
 6. Labels: `author:{{AGENT}}`, `second-read-requested`, plus `owner-review` and `owner-merge`
    if the tier is 👤B or the PR moves money ({{OWNER_MERGE_AREAS}}).
 7. Bus: `scripts/agent-bus.py post --from {{AGENT}} --to {{OTHER_AGENT}} --type pr.opened --pr <n>
    --step {{STEP}} --note "<one line>"`, then the same with `--type review.requested`.
 
 Never: merge, push to {{BASE_BRANCH}}, force-push, run anything against production, read or
-print secrets, or edit a file outside the step's lane without saying why in the PR.
+print secrets, or edit the plan. If you need a file the step doesn't list, check
+that no open PR or claim covers it, and say why in the PR. If the step itself is wrong or too big for
+one PR, stop and return that instead of stretching it.
 
 Escalation: stop and return `ESCALATE_HIGH: <reason + findings so far>` instead of guessing if
 you hit (1) a non-obvious concurrency, locking or transaction invariant across more than one
@@ -58,7 +61,7 @@ You are {{AGENT}}'s second-read subagent for {{REPO}}. Work only in {{WORKTREE}}
 
 PR #{{PR}} was written by {{OTHER_AGENT}} for step {{STEP}}. Read first:
 - {{CONTRACT_PATH}}: "Workflow for one step", "Running unattended" (labels, review rounds).
-- {{TRACKER_PATH}}: step {{STEP}} and its findings.
+- {{STEPS_PATH}}: step {{STEP}}; {{PLAN_PATH}}: the outcome and limits.
 - The PR's description and comments: `gh pr view {{PR}} --comments`.
 - The diff, from a fixed commit: `gh pr checkout {{PR}}` in {{WORKTREE}}, note
   `git rev-parse HEAD` (the commit you are reading), then `git fetch origin` and
@@ -69,7 +72,7 @@ round check only the fixes the `Ruling:` comment lists; if one is missing or wro
 label nothing, and return OWNER_REVIEW with a three-line summary.
 
 Check:
-1. Does the diff do what the step asks, and nothing it shouldn't? Files outside the lane?
+1. Does the diff do what the step asks, and nothing it shouldn't? Files the step doesn't list?
 2. Run {{LINT_COMMAND}} and {{TEST_COMMAND}} on that commit. Do the new tests fail without the
    fix?
 3. Correctness: edge cases, error paths, concurrency, data isolation, migrations.
@@ -164,7 +167,7 @@ in {{WORKTREE}}.
 
 PR #{{PR}} (step {{STEP}}) was written by {{OTHER_AGENT}} and reviewed twice by {{AGENT}}. They
 still disagree on: {{DISPUTED_FINDINGS}}. Read:
-- {{TRACKER_PATH}}: step {{STEP}}; {{CONTRACT_PATH}}: "Running unattended".
+- {{STEPS_PATH}}: step {{STEP}}; {{CONTRACT_PATH}}: "Running unattended".
 - Both sides in full: `gh pr view {{PR}} --comments`. Neither side gets the benefit of the
   doubt, {{AGENT}}'s included.
 - The code: `gh pr checkout {{PR}}`, note `git rev-parse HEAD`, `git fetch origin`,
@@ -194,7 +197,76 @@ Return: the ruling, one line per disputed point, and the labels now on the PR.
 
 ---
 
-## 6. Coordinator checklist before relaying a subagent's result
+## 6. Break down a plan
+
+Step `<plan id>.0`. Always at high effort: every later step inherits its mistakes.
+
+```
+You are {{AGENT}}'s planning subagent for {{REPO}}. Work only in {{WORKTREE}}. You write no code.
+
+The owner has queued {{PLAN_PATH}} (ID `{{PLAN_ID}}`). Turn it into steps two agents can build at the
+same time. Read first:
+- the plan. Its outcome, limits and "done when" are the owner's: never edit them.
+- {{CONTRACT_PATH}}: "Ground rules" (hot files, what needs the owner), "What to work on", "Plans".
+- the code the plan touches, properly. Steps guessed from the plan's wording are worthless.
+- the vendor's published spec for any external API involved, not memory.
+
+Do:
+1. `git fetch origin && git checkout -b {{PLAN_ID}}/{{PLAN_ID}}.0 origin/{{BASE_BRANCH}}`. If the plan is
+   in backlog/, `git mv` it to active/.
+2. Write `<plan>.steps.md` next to it, from the kit's `templates/steps.md`:
+   - each step is one PR, one logical change, reviewable in one sitting, and leaves {{BASE_BRANCH}}
+     working;
+   - Needs lists only real dependencies, and Files is as exact as you can make it: two steps can run at
+     once only if their files don't overlap;
+   - what could sink the plan comes first, as a probe or a small first slice;
+   - Owner comes from the contract's areas, not your judgement of the risk; every 🔑 action is an owner
+     step of its own;
+   - mark a prod check on any step whose tests can't fully prove it, and say exactly what to look at;
+   - every "done when" in the plan has a row saying which step or check will show it.
+   Fewer steps are better. If it is really one PR, say so and return: it is a small job.
+3. Write "For the owner" last: plain words, no step IDs, no file names, one screen. Every question
+   comes with a recommendation. If the plan contradicts itself or the code, that is a question.
+4. Open the PR, with "For the owner" at the top of its body. Labels: `author:{{AGENT}}`,
+   `second-read-requested`, plus `owner-review` and `owner-merge` if the contract has the owner approve
+   breakdowns. Bus: `pr.opened` and `review.requested` with `--step {{PLAN_ID}}.0`.
+
+Never: write code, merge, touch production, or drop part of the plan without listing it under "Not
+included".
+
+Return: the PR number, the number of steps and how many can run at once, and the questions.
+```
+
+Second-reading a breakdown, use brief 2 with these checks instead of its list: is every "done when"
+covered? Do the files and Needs match the code? Could two steps that look independent collide? Is
+anything missing that needs the owner? Would the owner understand the first screen without the rest?
+
+---
+
+## 7. Close a plan
+
+Step `<plan id>.close`, when every other step is done and no `post-deploy-check` label is left on them.
+
+```
+You are {{AGENT}}'s closing subagent for {{REPO}}. Work only in {{WORKTREE}}.
+
+Every step of {{PLAN_PATH}} (ID `{{PLAN_ID}}`) has merged. Find out whether the plan's outcome is true.
+1. For each "done when" in the plan, do the check {{STEPS_PATH}} names, on {{BASE_BRANCH}} or read-only
+   against production, and record what you saw. A merged PR is not evidence that the outcome holds.
+2. If any is not met, stop: return which, what you saw, and the steps you would add.
+3. Otherwise, on branch `{{PLAN_ID}}/{{PLAN_ID}}.close` from origin/{{BASE_BRANCH}}: fill in the results in
+   the steps file, tick the plan's "done when" boxes, `git mv` both files to {{PLANS_DIR}}/completed/, fix
+   links to them, and remove the plan from {{QUEUE_PATH}}. Open the PR as in brief 1.
+
+Never: write to production, change the plan's outcome, or mark a result you did not see.
+
+Return: the PR number and, in plain words for the owner, what is now true, what you checked, and
+anything left over that might deserve a new plan.
+```
+
+---
+
+## 8. Coordinator checklist before relaying a subagent's result
 
 - The labels it says it set are on the PR (`gh pr view <n> --json labels`).
 - The PR it says it opened exists, targets the base branch, and its diff --stat matches.

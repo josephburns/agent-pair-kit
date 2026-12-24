@@ -7,7 +7,7 @@ systemd --user: agy server run                ← the DAEMON (survives client re
 terminal in <repo>-agy:
   agy --server --add-dir <repo> --add-dir <bus dir> --add-dir <repo>-agy-review \
       --add-dir <repo>-agy-merge --effort low --settings <settings.json>
-   └─ COORDINATOR conversation (lane state, watching, labels, merges, notices)
+   └─ COORDINATOR conversation (choosing steps, watching, labels, merges, notices)
        ├─ background: scripts/agent-bus.py watch --me agy   and   scripts/gh-watch.sh --me agy
        ├─ subagent conversation per task: "implement step X"  (Neon Medium), in <repo>-agy
        ├─ subagent conversation per task: "second read of PR N" (Neon Medium), in <repo>-agy-review
@@ -66,7 +66,7 @@ prompt with "Re-read the contract first."
 
 - A fresh subagent conversation per task: implement step X, apply a review, or second-read PR N.
   Briefs: `templates/subagent-briefs.md` (the same as Claude's).
-- **Neon Medium** by default. **Neon High** only upfront for 👤A steps or when the owner asks, or
+- **Neon Medium** by default. **Neon High** only upfront for breaking down a plan, for 👤A steps or when the owner asks, or
   after a subagent returns `ESCALATE_HIGH`, which includes ruling on a round-2 dispute.
 - Name the model on every subagent call, never `inherit`: the coordinator's is the low-effort one.
 - The coordinator verifies the subagent's labels and claims on GitHub before relaying them.

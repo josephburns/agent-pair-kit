@@ -3,6 +3,9 @@
 What you see, what is your turn, and the commands to type. Replace `<project>` with your
 project's short name and `<repo>` with the main checkout's path.
 
+Day to day you mostly do two things: give the agents work (section 9) and answer when it is your turn
+(section 3).
+
 ## 1. One-time setup
 
 Do these once per machine, then once per project. The agents never see the webhook URL.
@@ -171,3 +174,17 @@ gh pr list --label owner-review                     # what waits on your review
 gh run list --workflow <deploy workflow> -L 5       # recent deploys
 systemctl --user restart agent-bus-relay-<project>  # restart the relay
 ```
+
+## 9. Giving the agents work
+
+You write outcomes; they write the steps (`planning.md`). Say it to either agent:
+
+| You say | What happens |
+|---|---|
+| "queue docs/plans/backlog/x.md, first" | it goes to the top of the queue; an agent breaks it down and sends you one screen to approve |
+| "add a small job: …" | one PR, no plan |
+| "help me plan …" | you talk it through and it writes the plan; it isn't queued until you say so |
+| "do X before Y", "stop work on X" | it changes the queue |
+| "where are we on X?" | it answers from the merged and open PRs |
+
+Agents never queue work themselves. If they find something worth doing, they propose it to you.

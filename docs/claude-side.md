@@ -69,7 +69,7 @@ Each wake (bus event, gh-watch exit, or the 30-minute fallback), the coordinator
 2. Acts by labels: start `agent-merge.sh <n> --wait` in the background for its approved PRs (from
    the merge worktree), and read its exit code when it ends (below); send its
    `changes-requested` PRs to an implementation subagent; start a second-read subagent for the
-   other agent's `second-read-requested` PRs; start the next lane step when it has no active PR.
+   other agent's `second-read-requested` PRs; choose the next step from the queue when it has no active PR.
 3. Verifies any subagent that returned: labels on GitHub, the PR exists and targets the base,
    test counts, claims about external systems. Only then relays to the owner.
 4. Handles `ESCALATE_HIGH` by starting a fresh high-effort subagent with the findings, or the
@@ -82,7 +82,7 @@ What to do when `agent-merge.sh --wait` ends:
 
 | Exit | Means | Do |
 |---|---|---|
-| 0 | merged and deployed; comment and events posted | add `post-deploy-check` for a Critical/High step; start the next step |
+| 0 | merged and deployed; comment and events posted | add `post-deploy-check` for a step marked for a prod check; start the next step |
 | 2 | refused: a decision is needed | fix what it names: failed check, conflict, stale approval, `owner-*` label |
 | 3 | this PR already has a waiter | nothing |
 | 4 | merged, but the deploy run didn't appear or finish | check the deploy by hand, post its result |
@@ -95,7 +95,7 @@ the whole mechanism.
 ## 5. Subagents
 
 - Started with the Agent tool, in the background; the coordinator is notified when each ends.
-- **Effort:** medium by default. High only upfront for 👤A steps or when the owner asks, or after
+- **Effort:** medium by default. High only upfront for breaking down a plan, for 👤A steps or when the owner asks, or after
   a medium subagent returns `ESCALATE_HIGH`.
 - **Model:** named on every Agent call, together with the effort. A subagent with no model named
   normally runs on the coordinator's, so a Sonnet coordinator would silently get Sonnet reviewers.
@@ -107,7 +107,7 @@ the whole mechanism.
   | applying an agreed review or a `Ruling: fix` list | Sonnet | medium |
   | implementation steps, conflict resolution | Opus | medium |
   | second reads | Opus | medium |
-  | rulings, `ESCALATE_HIGH` reruns, 👤A steps | Opus | high |
+  | breaking down a plan, rulings, `ESCALATE_HIGH` reruns, 👤A steps | Opus | high |
 
   Sonnet goes where the work is already spelled out and something later checks it. Second reads
   stay on Opus: they are the main quality gate. If Sonnet escalates, or its PR comes back with

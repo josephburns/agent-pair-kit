@@ -9,12 +9,12 @@ the scripts depends on which agents they are: agent names are configuration.
 
 ## When to use it
 
-- You have a list of tens of PRs' worth of work (review findings, a migration, a backlog) that
-  can be split by files.
+- You have a steady flow of outcomes to build, or one large one (a migration, review findings, a
+  backlog).
 - Every change goes through a GitHub PR with CI, and ideally merging deploys.
 - You want the agents to run unattended between your check-ins, without you passing messages.
 
-Not for exploratory work without an agreed step list, or a repo without tests.
+Not for exploratory work with no clear outcome, or a repo without tests.
 
 ## The picture
 
@@ -60,7 +60,10 @@ In ten minutes:
 - **GitHub is the record.** Labels on PRs are the state machine (`second-read-requested`,
   `changes-requested`, `second-read-approved`, `owner-review`, `owner-merge`,
   `post-deploy-check`, `author:<agent>`). Either agent can restart and carry on from them.
-- **Lanes own files**, so two open PRs never edit the same file. Hot files take turns.
+- **The owner plans outcomes; the agents plan the work.** An approved plan goes in a queue. An agent
+  breaks it into steps, the other reviews that, and the owner approves one screen (`docs/planning.md`).
+- **One open PR per file.** Each step lists its files and what it needs first; an agent claims the
+  first step that is ready and free.
 - **Each agent second-reads the other's PRs.** Two review rounds, then a
   fresh high-effort agent rules on technical disputes; the owner decides the rest.
 - **Merges go through one script** (`agent-merge.sh`) that refuses unless this exact
@@ -78,6 +81,7 @@ In ten minutes:
 
 | Path | What |
 |---|---|
+| `docs/planning.md` | for the person planning: outcome in, one screen to approve, result out |
 | `docs/playbook.md` | the method: roles, planning artifacts, per-step workflow, labels, merge gate, deploys, effort tiers, stop list, owner tiers, lessons learned |
 | `docs/contract-template.md` | the fill-in contract a project copies into its plans |
 | `docs/owner-guide.md` | for the owner: Discord, labels, merging, pausing, restarting, setup |
@@ -92,16 +96,17 @@ In ten minutes:
 | `templates/agy-settings.json` | agy permission file: allow / deny / ask |
 | `templates/claude-loop-prompt.md` | Claude coordinator `/loop` prompt |
 | `templates/agy-coordinator-prompt.md` | agy coordinator first prompt |
-| `templates/subagent-briefs.md` | implement step X, second read of PR N, apply a review, resolve a conflict, rule on a dispute |
+| `templates/subagent-briefs.md` | break down and close a plan, implement step X, second read of PR N, apply a review, resolve a conflict, rule on a dispute |
+| `templates/plan.md`, `steps.md`, `queue.md` | the owner's outcome plan, the agents' steps file, the work queue |
 | `templates/github-labels.sh` | creates the label set (idempotent, dry run by default) |
 | `install.sh` | installs scripts, config, labels and relay unit into a repo (dry run by default) |
 | `tests/` | pytest suites for the four scripts |
 
 ## Quickstart for a new project
 
-1. **Plan.** Write the tracker (findings → steps, with Needs) and copy
-   `docs/contract-template.md` into the repo's plans. Fill lanes, hot files, owner-only areas,
-   owner tiers. Get the owner to agree it (`owner-review` on its PR).
+1. **Contract.** Copy `docs/contract-template.md` to `docs/agents/contract.md` and `templates/queue.md`
+   to `docs/agents/queue.md`. Fill in hot files, what needs the owner, and what only one agent can do.
+   Get the owner to agree it (`owner-review` on its PR).
 2. **Install the kit** (look first, then apply):
    ```bash
    ./install.sh --target ~/code/<project> --project <project>
@@ -120,6 +125,7 @@ In ten minutes:
 6. **Start Claude** (`docs/claude-side.md`): `scripts/agent-start.sh claude`.
 7. **Trial run.** Make the kit-install PR the first one through the loop: Claude opens it, agy
    second-reads it, Claude merges it with `agent-merge.sh`. Watch Discord show each step.
+8. **First plan.** The owner writes an outcome and queues it (`docs/planning.md`).
 
 ## Requirements
 
@@ -138,7 +144,8 @@ python3 -m venv .venv && .venv/bin/pip install pytest
 
 The method was first used on a pre-launch multi-tenant web app (Django, Celery, React islands)
 with one owner, after a full code review produced a long list of findings. The project-specific
-choices, as an example of filling the template:
+choices, as an example. It ran before plans and the queue existed, on one very large plan split into lanes
+and waves:
 
 - **Agents:** Claude took TEST, an external-API integration lane, WEB and OPS (it had cloud log
   access); agy took DOCS, the decision ENGINE, ACCOUNT/billing and the AI LISTINGS pipeline. About
